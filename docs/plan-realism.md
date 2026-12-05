@@ -66,14 +66,15 @@ Goal: levels that look like the real place from street level and from the air, w
 - Done when: close-ups clearly better than M14, bundled set under 10 MB, generation not slower.
 - Result: roofs and paving clearly better (side-by-side screenshot), set 5.8 MB, speed unchanged. Screenshots `docs/screenshots/m17-*`.
 
-## M18 - Engine checks, quality debt, release 2.0 - in progress
+## M18 - Engine checks, quality debt, release 2.0 - done 2026-12-06
 
 - Open the fixtures in Unity (glTFast) and Unreal 5 (both free), verify materials, instancing fallback, `UCX_` collision; Terrain3D import. Waiting for the owner: both need an account, Unreal about 100 GB.
 - Done 2026-12-06: collision as convex parts instead of one box per mass (ear-cut triangles merged while convex, at most 24 parts, else one box; courtyards and L/U shapes are now right). Rural fixture 1.15 -> 0.81 s, old town 0.42 -> 0.33 s, because the minimum rotated rectangle was the slow part.
 - Done 2026-12-06: golden snapshot test of the old-town manifest (chunks and triangles per category, 0.5 % tolerance across platforms), `crates/terramesh/tests/snapshot.rs`.
 - Done 2026-12-06: property test for multipolygon ring assembly (500 random splits, reversals, shuffles and holes), `tm-osm/src/multipolygon.rs`.
 - Done 2026-12-06: docs: architecture.md without the old gdext plugin, with the real providers, CC0 set and coast; README credits; engines.md collision.
-- Release 2.0 through the existing release workflow and install test, after the owner agrees.
+- Unity and Unreal: not verified, owner decision 2026-12-06 (docs/engines.md says so).
+- Release 2.0.0 published 2026-12-06 (owner approved): CI green on three OSes, install test 63-70 s from install to a level in Godot.
 - Done when: all four engines are verified with screenshots, CI green on three platforms, release published (after the owner agrees).
 
 ## Order and size
