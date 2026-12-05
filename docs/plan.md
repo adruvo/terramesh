@@ -106,7 +106,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Done when:** a scripted import of every fixture succeeds in Godot and Blender in CI, and manually in Unity and Unreal (documented with screenshots); Unreal `UCX_` question answered and documented.
 
-## M8 - Scale and speed (about 2 weeks)
+## M8 - Scale and speed (about 2 weeks) - done 2026-12-05 (ADR 0009)
 
 - Memory-capped chunk scheduler, streaming writes, derived-data cache (re-export without regeneration).
 - Profiling with the benchmark areas; optimise hot paths (SIMD-friendly layouts, fewer allocations, mimalloc, LTO).

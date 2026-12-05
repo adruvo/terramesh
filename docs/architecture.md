@@ -29,7 +29,7 @@ Windows, Linux and macOS (Intel and Apple Silicon) are all first-class: every mi
 ```
 crates/
   tm-core        shared types: Bbox, LatLon, local coordinates, Projection, Chunk grid, Settings, errors, credits registry
-  tm-cache       on-disk cache (rkyv + zstd), cache dir and TTL, HTTP download with resume (ureq)
+  tm-cache       on-disk cache (postcard + lz4, ADR 0002), cache dir and TTL, HTTP download with resume (ureq)
   tm-osm         PBF reading (osmpbf, two-pass bbox filter), Geofabrik extract picker, optional Overpass client, multipolygon assembly
   tm-elevation   providers: Copernicus GLO-30 COG, Mapterhorn PMTiles, AWS Terrarium, local GeoTIFF; resampling and postprocess
   tm-landcover   ESA WorldCover COG reader
@@ -128,7 +128,8 @@ Every export writes `CREDITS.txt` and fills `asset.copyright` in each GLB with t
 
 - Cache root: OS cache dir (`%LOCALAPPDATA%\terramesh` and so on), overridable with `--cache-dir`.
 - Raw downloads (PBF extracts, DEM tiles, WorldCover tiles) are kept with a TTL; 404s are cached as negative entries.
-- Derived data (clipped OSM for a bbox, MapData, conformed heightfield) is cached by a hash of inputs and settings, so changing only export settings re-runs only stage 6.
+- Derived data is cached by a hash of inputs and settings. Implemented: the clipped OSM extract per file and read box (ADR 0009), which removes the country scan on reruns. MapData and the conformed heightfield are cheap to rebuild (under 3 s for 25 km²) and are not cached yet.
+- Large levels are built and written tile by tile (`tiles/*.glb`, ADR 0009), so mesh memory does not grow with the area.
 
 ## Error handling
 

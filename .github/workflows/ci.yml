@@ -28,25 +28,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-
-  # macOS minutes cost 10x on a private repository: run on main and weekly only
-  # until the repository is public (see docs/plan.md, M0).
-  test-macos:
-    if: github.event_name != 'pull_request'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-apple-darwin
+          targets: ${{ matrix.os == 'macos-latest' && 'x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
+      - name: Determinism (byte-identical output, cold and warm cache, 1 thread)
+        shell: bash
+        run: |
+          cargo build --release -p terramesh
+          bash tools/determinism/check.sh target/release/terramesh old-town
+          bash tools/determinism/check.sh target/release/terramesh hilly-town
       - name: Intel build check
+        if: matrix.os == 'macos-latest'
         run: cargo build --workspace --target x86_64-apple-darwin

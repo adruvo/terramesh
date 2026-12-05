@@ -11,6 +11,13 @@ use tm_mapdata::{MapData, Style};
 use tm_osm::OsmData;
 use tm_pipeline::{Stage, Timings};
 
+mod level;
+
+// mimalloc (MIT): faster than the system allocator for the many small
+// allocations of mesh building; see ADR 0009 for the measurement.
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser)]
 #[command(
     name = "terramesh",
@@ -104,6 +111,10 @@ struct GenerateArgs {
     /// Write timings as JSON to this file (for CI comparison).
     #[arg(long)]
     benchmark_json: Option<PathBuf>,
+    /// Split the output into GLB tiles of N x N chunks; default: one file up to
+    /// 576 chunks, 16 x 16 chunk tiles above that. 0 forces one file.
+    #[arg(long)]
+    tile_chunks: Option<u32>,
 }
 
 #[derive(Subcommand)]
@@ -180,9 +191,38 @@ fn acquire(input: &InputArgs, cache: &Cache, read_box: Bbox) -> Result<Source> {
     Ok(Source::Pbf(path))
 }
 
-fn parse(src: Source, read_box: Bbox) -> Result<OsmData> {
+/// Bump when the extraction or `OsmData` changes, so old cache entries are ignored.
+const EXTRACT_CACHE_VERSION: &str = "osm-extract-1";
+
+fn parse(src: Source, read_box: Bbox, cache: &Cache) -> Result<OsmData> {
     Ok(match src {
-        Source::Pbf(p) => tm_osm::read::extract_bbox(&p, read_box)?,
+        Source::Pbf(p) => {
+            // Derived-data cache: the same file and area give the same extract (ADR 0009).
+            let meta = std::fs::metadata(&p)?;
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let abs = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+            let key = tm_cache::key(&[
+                EXTRACT_CACHE_VERSION.as_bytes(),
+                abs.to_string_lossy().as_bytes(),
+                &meta.len().to_le_bytes(),
+                &mtime.to_le_bytes(),
+                read_box.to_string().as_bytes(),
+            ]);
+            if let Some(d) = cache.get_derived::<OsmData>("osm", &key) {
+                tracing::info!("OSM extract from cache");
+                return Ok(d);
+            }
+            let d = tm_osm::read::extract_bbox(&p, read_box)?;
+            if let Err(e) = cache.put_derived("osm", &key, &d) {
+                tracing::warn!(error = %e, "could not cache the OSM extract");
+            }
+            d
+        }
         Source::Data(d) => *d,
     })
 }
@@ -190,7 +230,7 @@ fn parse(src: Source, read_box: Bbox) -> Result<OsmData> {
 fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
     let style = load_style(args.input.style.as_deref())?;
     let read_box = args.input.bbox.buffered(args.input.buffer);
-    let osm = parse(acquire(&args.input, cache, read_box)?, read_box)?;
+    let osm = parse(acquire(&args.input, cache, read_box)?, read_box, cache)?;
     let map = tm_mapdata::build(&osm, args.input.bbox, args.input.buffer, &style);
     let gj = tm_mapdata::geojson::to_geojson(&map);
     std::fs::write(&args.out, serde_json::to_vec(&gj)?)
@@ -427,10 +467,8 @@ fn import_text(profile: Profile, metas: &[tm_export::heightmap::Meta]) -> String
 const GROUND_TEXEL_M: f64 = 1.0;
 
 fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
-    use rayon::prelude::*;
     use tm_core::{ChunkGrid, Heightfield, Local};
-    use tm_export::{GlbBuilder, MaterialDesc};
-    use tm_geom::{Mesh, ground, rtin::Rtin, terrain};
+    use tm_geom::{ground, rtin::Rtin, terrain};
 
     let settings = Settings {
         profile: args.profile,
@@ -468,31 +506,14 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     let mut hf: Option<Heightfield> = None;
     let mut ground_grid: Option<ground::GroundGrid> = None;
     let mut chunk_ids = Vec::new();
-    let mut meshes: Vec<Mesh> = Vec::new();
-    let mut textures: Vec<Vec<u8>> = Vec::new();
     let mut tex_px = 0u32;
-    type RoadData = (
-        Vec<f64>,
-        Vec<tm_geom::road::Profile>,
-        Vec<(usize, tm_geom::road::Profile)>,
-    );
-    let mut road_data: Option<RoadData> = None;
-    let mut road_parts: std::collections::BTreeMap<tm_core::ChunkId, Vec<(tm_geom::road::RoadMat, Mesh)>> =
-        Default::default();
-    type WaterData = (
-        Vec<(usize, tm_geom::road::Profile)>,
-        Vec<tm_geom::water::WaterArea>,
-        tm_geom::water::SurfaceIndex,
-    );
-    let mut water_data: Option<WaterData> = None;
-    let mut water_parts: std::collections::BTreeMap<tm_core::ChunkId, Mesh> = Default::default();
+    let mut road_data: Option<level::RoadData> = None;
+    let mut water_data: Option<level::WaterData> = None;
     let mut instances: Vec<tm_geom::vegetation::Instance> = Vec::new();
-    let mut vegetation_parts: std::collections::BTreeMap<tm_core::ChunkId, Mesh> = Default::default();
-    let mut collision_parts: std::collections::BTreeMap<tm_core::ChunkId, Vec<Mesh>> = Default::default();
-    let mut building_parts: std::collections::BTreeMap<
-        tm_core::ChunkId,
-        Vec<(tm_geom::building::MatKey, Mesh)>,
-    > = Default::default();
+    let mut parts: Option<level::Parts> = None;
+    let mut chunk_entries: Vec<(serde_json::Value, level::Counts)> = Vec::new();
+    let mut tile_files: Vec<serde_json::Value> = Vec::new();
+    let generator = format!("terramesh {}", env!("CARGO_PKG_VERSION"));
     let elevation = if args.dem.is_empty() {
         tm_elevation::Source::Copernicus
     } else {
@@ -507,7 +528,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     credits.add(DataSource::OpenStreetMap);
                 }
                 Stage::Parse => {
-                    osm = Some(parse(source.take().expect("acquired"), read_box)?);
+                    osm = Some(parse(source.take().expect("acquired"), read_box, cache)?);
                 }
                 Stage::MapData => {
                     let m = tm_mapdata::build(osm.as_ref().expect("parsed"), bbox, settings.buffer_m, &style);
@@ -580,124 +601,76 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                 }
                 Stage::Chunks => {
                     let h = hf.as_ref().expect("ground built");
-                    let rtin = Rtin::new(cells + 1);
-                    let first = chunk_ids[0];
                     let g = ground_grid.as_ref().expect("ground classified");
+                    let first = chunk_ids[0];
                     let px = g.spec.nx / ((chunk_ids.last().expect("chunks").x - first.x + 1) as usize);
-                    let built: Vec<(Mesh, Vec<u8>)> = chunk_ids
-                        .par_iter()
-                        .map(|id| {
-                            (
-                                terrain::chunk_mesh(h, &rtin, &grid, first, *id, max_error),
-                                ground::chunk_texture(g, &grid, first, *id, px, settings.seed),
-                            )
-                        })
-                        .collect();
                     tex_px = px as u32;
-                    (meshes, textures) = built.into_iter().unzip();
-                    if let Some((nh, rp, rails)) = &road_data {
-                        let m = map.as_ref().expect("map built");
-                        road_parts = tm_geom::road::meshes(m, nh, rp, rails, h, &grid, &chunk_ids);
-                    }
-                    if let Some((wp, areas, idx)) = &water_data {
-                        let m = map.as_ref().expect("map built");
-                        water_parts = tm_geom::water::meshes(m, areas, wp, idx, &grid, &chunk_ids);
-                    }
-                    vegetation_parts = tm_geom::vegetation::meshes(&instances, &grid, &chunk_ids);
-                    if settings.buildings && settings.profile != Profile::Blender {
-                        let m = map.as_ref().expect("map built");
-                        collision_parts = tm_geom::building::collision_boxes(&m.buildings, h, &grid, &chunk_ids);
-                    }
-                    if settings.buildings {
-                        let m = map.as_ref().expect("map built");
-                        building_parts = tm_geom::building::per_chunk(&m.buildings, h, &grid, &chunk_ids);
+                    let rtin = Rtin::new(cells + 1);
+                    let inputs = level::Inputs {
+                        map: map.as_ref().expect("map built"),
+                        hf: h,
+                        ground: g,
+                        grid: &grid,
+                        first,
+                        tex_px: px,
+                        rtin: &rtin,
+                        max_error,
+                        seed: settings.seed,
+                        roads: road_data.as_ref(),
+                        water: water_data.as_ref(),
+                        instances: &instances,
+                        buildings: settings.buildings,
+                        profile: settings.profile,
+                    };
+                    let n = args
+                        .tile_chunks
+                        .unwrap_or_else(|| level::auto_tile_chunks(chunk_ids.len()));
+                    let tiles = level::tiles(&chunk_ids, n);
+                    if tiles.len() == 1 {
+                        parts = Some(inputs.build(&chunk_ids));
+                    } else {
+                        // Large areas: build and write tile by tile so memory stays bounded.
+                        std::fs::create_dir_all(args.out.join("tiles"))?;
+                        // Write tile k while tile k + 1 is being built.
+                        let mut pending: Option<(String, (i32, i32), level::Parts)> = None;
+                        let mut flush = |done: Option<(String, (i32, i32), level::Parts)>| -> Result<()> {
+                            if let Some((file, (tx, ty), p)) = done {
+                                let path = args.out.join(&file);
+                                let entries =
+                                    level::write(&p, &grid, settings.profile, tex_px, &path, &generator, &credits.short())?;
+                                let ids_json: Vec<[i32; 2]> = p.ids.iter().map(|i| [i.x, i.y]).collect();
+                                tile_files.push(serde_json::json!({"file": file, "tile": [tx, ty], "chunks": ids_json}));
+                                chunk_entries.extend(entries);
+                            }
+                            Ok(())
+                        };
+                        for ((tx, ty), ids) in &tiles {
+                            let done = pending.take();
+                            let (written, built) = rayon::join(|| flush(done), || inputs.build(ids));
+                            written?;
+                            pending = Some((format!("tiles/tile_{tx}_{ty}.glb"), (*tx, *ty), built));
+                        }
+                        flush(pending.take())?;
                     }
                 }
                 Stage::Export => {
-                    let mut glb = GlbBuilder::new();
-                    let mut mats = Materials::default();
-                    let root = glb.add_node("terramesh_level", None, [0.0; 3], None);
-                    let mut chunks_json = Vec::new();
-                    for ((id, mesh), tex) in chunk_ids.iter().zip(&meshes).zip(&textures) {
-                        let o = grid.origin(*id);
-                        let name = format!("chunk_{}_{}", id.x, id.y);
-                        let node = glb.add_node(&name, None, [o.x, 0.0, -o.y], Some(root));
-                        let t = glb.add_texture_rgb(&format!("{name}_ground"), tex, tex_px, tex_px);
-                        let mut mat = MaterialDesc::matte(&format!("{name}_ground"), [1.0, 1.0, 1.0, 1.0]);
-                        mat.texture = Some(t);
-                        let mat = glb.add_material(&mat);
-                        let m = glb.add_mesh(&format!("{name}_terrain"), mesh, mat);
-                        // Godot builds a static trimesh body from the `-col` suffix.
-                        let terrain_node = if settings.profile == Profile::Godot { "terrain-col" } else { "terrain" };
-                        glb.add_node(terrain_node, m, [0.0; 3], Some(node));
-                        if let Some(boxes) = collision_parts.get(id) {
-                            let cmat = mats.collision(&mut glb);
-                            match settings.profile {
-                                Profile::Godot | Profile::Unity => {
-                                    let mut all = Mesh::default();
-                                    for b in boxes {
-                                        all.append(b);
-                                    }
-                                    let cm = glb.add_mesh(&format!("{name}_building_collision"), &all, cmat);
-                                    let n = if settings.profile == Profile::Godot {
-                                        "buildings-colonly".to_string()
-                                    } else {
-                                        format!("{name}_collision")
-                                    };
-                                    glb.add_node(&n, cm, [0.0; 3], Some(node));
-                                }
-                                Profile::Unreal => {
-                                    for (k, b) in boxes.iter().enumerate() {
-                                        let n = format!("UCX_{name}_buildings_{k:02}");
-                                        let cm = glb.add_mesh(&n, b, cmat);
-                                        glb.add_node(&n, cm, [0.0; 3], Some(node));
-                                    }
-                                }
-                                Profile::Blender => {}
-                            }
-                        }
-                        let mut road_tris = 0;
-                        if let Some(parts) = road_parts.get(id) {
-                            let list: Vec<(&Mesh, usize)> =
-                                parts.iter().map(|(k, m)| (m, mats.road(&mut glb, *k))).collect();
-                            road_tris = parts.iter().map(|(_, m)| m.triangle_count()).sum::<usize>();
-                            let rm = glb.add_mesh_multi(&format!("{name}_roads"), &list);
-                            glb.add_node("roads", rm, [0.0; 3], Some(node));
-                        }
-                        if let Some(wm) = water_parts.get(id) {
-                            let mat = mats.water(&mut glb);
-                            let m = glb.add_mesh(&format!("{name}_water"), wm, mat);
-                            glb.add_node("water", m, [0.0; 3], Some(node));
-                        }
-                        let mut vegetation_tris = 0;
-                        if let Some(vm) = vegetation_parts.get(id) {
-                            vegetation_tris = vm.triangle_count();
-                            let mat = mats.vegetation(&mut glb);
-                            let m = glb.add_mesh(&format!("{name}_vegetation"), vm, mat);
-                            glb.add_node("vegetation", m, [0.0; 3], Some(node));
-                        }
-                        let mut building_tris = 0;
-                        if let Some(parts) = building_parts.get(id) {
-                            let list: Vec<(&Mesh, usize)> =
-                                parts.iter().map(|(k, m)| (m, mats.get(&mut glb, *k))).collect();
-                            building_tris = parts.iter().map(|(_, m)| m.triangle_count()).sum::<usize>();
-                            let bm = glb.add_mesh_multi(&format!("{name}_buildings"), &list);
-                            glb.add_node("buildings", bm, [0.0; 3], Some(node));
-                        }
-                        chunks_json.push(serde_json::json!({
-                            "id": [id.x, id.y],
-                            "origin": [o.x, o.y],
-                            "terrain_triangles": mesh.triangle_count(),
-                            "building_triangles": building_tris,
-                            "road_triangles": road_tris,
-                            "vegetation_triangles": vegetation_tris,
-                        }));
-                    }
-                    let generator = format!("terramesh {}", env!("CARGO_PKG_VERSION"));
+                    let single = parts.take();
                     // The GLB write is I/O bound and single-threaded: build the
                     // terrain files alongside it.
                     let (written, extras) = rayon::join(
-                        || glb.write(&args.out.join("level.glb"), &generator, &credits.short()),
+                        || match &single {
+                            Some(p) => level::write(
+                                p,
+                                &grid,
+                                settings.profile,
+                                tex_px,
+                                &args.out.join("level.glb"),
+                                &generator,
+                                &credits.short(),
+                            )
+                            .map(Some),
+                            None => Ok(None),
+                        },
                         || {
                             terrain_extras(
                                 &args.out,
@@ -709,7 +682,10 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             )
                         },
                     );
-                    written?;
+                    if let Some(e) = written? {
+                        chunk_entries.extend(e);
+                    }
+                    drop(single);
                     let extras = extras?;
                     let (hmin, hmax) = hf.as_ref().map(|h| h.min_max()).unwrap_or((0.0, 0.0));
                     let manifest = serde_json::json!({
@@ -720,8 +696,12 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         "axes": "glTF: +x east, +y up, -z north; chunk origin = south-west corner",
                         "height_range": [hmin, hmax],
                         "chunk_size": grid.size,
-                        "chunks": chunks_json,
-                        "files": {"level": "level.glb", "instances": "instances.json"},
+                        "chunks": chunk_entries.iter().map(|(j, _)| j).collect::<Vec<_>>(),
+                        "files": if tile_files.is_empty() {
+                            serde_json::json!({"level": "level.glb", "instances": "instances.json"})
+                        } else {
+                            serde_json::json!({"tiles": tile_files, "instances": "instances.json"})
+                        },
                     });
                     std::fs::write(
                         args.out.join("manifest.json"),
@@ -767,22 +747,13 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     if let Some(m) = &map {
         println!("{}", m.summary());
     }
-    let tris: usize = meshes.iter().map(Mesh::triangle_count).sum();
-    let btris: usize = building_parts
-        .values()
-        .flatten()
-        .map(|(_, m)| m.triangle_count())
-        .sum();
+    let sum = |f: fn(&level::Counts) -> usize| chunk_entries.iter().map(|(_, c)| f(c)).sum::<usize>();
     println!(
         "{} chunks, {} terrain triangles, {} building triangles, {} road triangles",
         chunk_ids.len(),
-        tris,
-        btris,
-        road_parts
-            .values()
-            .flatten()
-            .map(|(_, m)| m.triangle_count())
-            .sum::<usize>()
+        sum(|c| c.terrain),
+        sum(|c| c.buildings),
+        sum(|c| c.roads)
     );
     if args.benchmark {
         eprint!("{}", timings.table());

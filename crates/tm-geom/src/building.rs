@@ -517,6 +517,37 @@ pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
     (walls, roof)
 }
 
+/// Chunk a building belongs to (that of an interior point of its outline),
+/// if that chunk is wanted. The bounding box test first skips buildings far
+/// from the wanted chunks cheaply, which matters when a large level is built
+/// tile by tile.
+fn home_chunk(
+    b: &Building,
+    grid: &tm_core::ChunkGrid,
+    wanted: &std::collections::BTreeSet<tm_core::ChunkId>,
+    extent: (Local, Local),
+) -> Option<tm_core::ChunkId> {
+    use geo::{BoundingRect, InteriorPoint};
+    let r = b.outline.bounding_rect()?;
+    if r.max().x < extent.0.x || r.min().x > extent.1.x || r.max().y < extent.0.y || r.min().y > extent.1.y {
+        return None;
+    }
+    let p = b.outline.interior_point()?;
+    let id = grid.chunk_of(Local::new(p.x(), p.y()));
+    wanted.contains(&id).then_some(id)
+}
+
+fn chunk_extent(grid: &tm_core::ChunkGrid, chunks: &[tm_core::ChunkId]) -> (Local, Local) {
+    let mut lo = Local::new(f64::MAX, f64::MAX);
+    let mut hi = Local::new(f64::MIN, f64::MIN);
+    for id in chunks {
+        let o = grid.origin(*id);
+        lo = Local::new(lo.x.min(o.x), lo.y.min(o.y));
+        hi = Local::new(hi.x.max(o.x + grid.size), hi.y.max(o.y + grid.size));
+    }
+    (lo, hi)
+}
+
 /// Building meshes for all buildings, grouped per chunk and material and
 /// positioned relative to their chunk. A building belongs to the chunk of an
 /// interior point of its outline; buildings outside `chunks` are skipped.
@@ -526,17 +557,14 @@ pub fn per_chunk(
     grid: &tm_core::ChunkGrid,
     chunks: &[tm_core::ChunkId],
 ) -> std::collections::BTreeMap<tm_core::ChunkId, Vec<(MatKey, Mesh)>> {
-    use geo::InteriorPoint;
     use rayon::prelude::*;
     let wanted: std::collections::BTreeSet<_> = chunks.iter().copied().collect();
+    let extent = chunk_extent(grid, chunks);
     let built: Vec<(tm_core::ChunkId, Vec<(MatKey, Mesh)>)> = buildings
         .par_iter()
         .filter_map(|b| {
-            let p = b.outline.interior_point()?;
-            let id = grid.chunk_of(Local::new(p.x(), p.y()));
-            wanted
-                .contains(&id)
-                .then(|| (id, building_meshes(b, hf, grid.origin(id))))
+            let id = home_chunk(b, grid, &wanted, extent)?;
+            Some((id, building_meshes(b, hf, grid.origin(id))))
         })
         .collect();
     let mut out: std::collections::BTreeMap<tm_core::ChunkId, Vec<(MatKey, Mesh)>> = Default::default();
@@ -564,18 +592,27 @@ pub fn collision_boxes(
     grid: &tm_core::ChunkGrid,
     chunks: &[tm_core::ChunkId],
 ) -> std::collections::BTreeMap<tm_core::ChunkId, Vec<Mesh>> {
-    use geo::InteriorPoint;
+    use rayon::prelude::*;
     let wanted: std::collections::BTreeSet<_> = chunks.iter().copied().collect();
+    let extent = chunk_extent(grid, chunks);
+    let built: Vec<(tm_core::ChunkId, Vec<Mesh>)> = buildings
+        .par_iter()
+        .filter_map(|b| {
+            let id = home_chunk(b, grid, &wanted, extent)?;
+            Some((id, building_boxes(b, hf, grid.origin(id))))
+        })
+        .collect();
     let mut out: std::collections::BTreeMap<tm_core::ChunkId, Vec<Mesh>> = Default::default();
-    for b in buildings {
-        let Some(ip) = b.outline.interior_point() else {
-            continue;
-        };
-        let id = grid.chunk_of(Local::new(ip.x(), ip.y()));
-        if !wanted.contains(&id) {
-            continue;
-        }
-        let o = grid.origin(id);
+    for (id, boxes) in built {
+        out.entry(id).or_default().extend(boxes);
+    }
+    out
+}
+
+/// One oriented box per mass of a building, relative to the chunk origin `o`.
+fn building_boxes(b: &Building, hf: &Heightfield, o: Local) -> Vec<Mesh> {
+    let mut out = Vec::new();
+    {
         let ground = b
             .outline
             .exterior()
@@ -617,7 +654,7 @@ pub fn collision_boxes(
             tri(&mut mesh, p(0, z1), p(2, z1), p(3, z1));
             tri(&mut mesh, p(0, z0), p(2, z0), p(1, z0));
             tri(&mut mesh, p(0, z0), p(3, z0), p(2, z0));
-            out.entry(id).or_default().push(mesh);
+            out.push(mesh);
         }
     }
     out

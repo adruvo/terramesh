@@ -37,7 +37,17 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
 # --- import -----------------------------------------------------------------
-bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.input))
+# A directory means a tiled export: import every tiles/*.glb.
+if os.path.isdir(args.input):
+    import glob
+    for f in sorted(glob.glob(os.path.join(args.input, "tiles", "*.glb"))):
+        bpy.ops.import_scene.gltf(filepath=os.path.abspath(f))
+else:
+    bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.input))
+# Collision-only nodes of the godot, unity and unreal profiles are not drawn.
+for o in list(bpy.data.objects):
+    if "-colonly" in o.name or "_collision" in o.name or o.name.startswith("UCX_"):
+        bpy.data.objects.remove(o, do_unlink=True)
 meshes = [o for o in scene.objects if o.type == "MESH"]
 if not meshes:
     sys.exit("blender_shot: no meshes in " + args.input)

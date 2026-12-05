@@ -4,7 +4,7 @@ Turn any real place into a game-ready 3D level.
 
 Terramesh reads OpenStreetMap and elevation data for an area you choose and generates terrain, roads, buildings, water and vegetation, exported as glTF for Godot, Unity, Unreal and Blender.
 
-Status: in development, milestones M0 to M7 of [docs/plan.md](docs/plan.md) done. Architecture: [docs/architecture.md](docs/architecture.md).
+Status: in development, milestones M0 to M8 of [docs/plan.md](docs/plan.md) done. Architecture: [docs/architecture.md](docs/architecture.md).
 
 ## Build
 
@@ -20,9 +20,11 @@ target/release/terramesh cache info
 `--profile godot|unity|unreal|blender` picks collision naming and terrain files for the engine; see [docs/engines.md](docs/engines.md).
 An export holds `level.glb` (chunks with terrain, roads, buildings, water, vegetation), `instances.json` (trees and props),
 `terrain/` (heightmaps and splatmaps), `manifest.json`, `IMPORT.txt` and `CREDITS.txt`.
+Large areas are split into `tiles/*.glb`. On a 16-thread desktop 25 km² takes about 8 s (4 s when the OSM extract is cached), 100 km² about 15 s with 1.3 GB of memory.
 
 ## Screenshots
 
+![Bratislava, 100 km² in 9 tiles, Blender](docs/screenshots/m8-bratislava-100km2-tiles-blender.jpg)
 ![Strečno and the Váh, Blender](docs/screenshots/m6-strecno-blender.jpg)
 ![Bratislava old town roofs, Blender](docs/screenshots/m5-old-town-roofs-blender.jpg)
 ![Roads in Bratislava, Blender](docs/screenshots/m4-streets-blender.jpg)

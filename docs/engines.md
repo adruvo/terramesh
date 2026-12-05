@@ -16,6 +16,15 @@ Splatmaps: `splat_0.png` RGBA = grass and meadow, forest floor, rock, paved;
 `splat_1.png` RGBA = farmland, sand, water, scrub and wetland. Row 0 is north
 in all images.
 
+## Large areas (tiles)
+
+Levels above 576 chunks are written as `tiles/tile_X_Y.glb` (16 x 16 chunks
+each) instead of one `level.glb`; `manifest.json` lists each file with its
+chunks under `files.tiles`. Every tile keeps the same node layout and chunk
+origins, so placing all tiles at the origin gives the whole level. Load or
+stream them by distance in the engine. `--tile-chunks N` sets the tile size,
+`--tile-chunks 0` forces one file.
+
 ## Godot 4
 
 Copy `level.glb` into the project. The editor importer turns the `-col`

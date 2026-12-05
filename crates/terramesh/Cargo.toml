@@ -13,6 +13,7 @@ name = "terramesh"
 path = "src/main.rs"
 
 [dependencies]
+mimalloc = { version = "0.1", default-features = false }
 tm-core.workspace = true
 tm-cache.workspace = true
 tm-pipeline.workspace = true
