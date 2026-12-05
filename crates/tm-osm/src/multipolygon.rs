@@ -206,6 +206,73 @@ mod tests {
         assemble(&rel(members), &map, &d)
     }
 
+    /// Property: any rectangle ring on the node grid, cut into random pieces,
+    /// with random pieces reversed and the members shuffled (and sometimes a
+    /// hole), assembles into exactly one polygon of the right area.
+    #[test]
+    fn random_splits_reassemble() {
+        let mut s: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut rnd = |n: u64| {
+            s = s
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (s >> 33) % n
+        };
+        for _ in 0..500 {
+            let (r0, c0) = (rnd(4) as i64, rnd(4) as i64);
+            let (r1, c1) = (
+                r0 + 4 + rnd(10 - r0 as u64 - 4) as i64,
+                c0 + 4 + rnd(10 - c0 as u64 - 4) as i64,
+            );
+            // Boundary ring, counter-clockwise, closed.
+            let mut ring: Vec<i64> = Vec::new();
+            ring.extend((c0..c1).map(|c| 100 * r0 + c));
+            ring.extend((r0..r1).map(|r| 100 * r + c1));
+            ring.extend((c0 + 1..=c1).rev().map(|c| 100 * r1 + c));
+            ring.extend((r0 + 1..=r1).rev().map(|r| 100 * r + c0));
+            ring.push(ring[0]);
+            // Cut at 1-5 random distinct points.
+            let n = ring.len() - 1;
+            let mut cuts: Vec<usize> = (0..1 + rnd(5)).map(|_| rnd(n as u64) as usize).collect();
+            cuts.sort_unstable();
+            cuts.dedup();
+            let mut ways = Vec::new();
+            for (k, &a) in cuts.iter().enumerate() {
+                let b = if k + 1 < cuts.len() {
+                    cuts[k + 1]
+                } else {
+                    cuts[0] + n
+                };
+                let mut refs: Vec<i64> = (a..=b).map(|i| ring[i % n]).collect();
+                if rnd(2) == 1 {
+                    refs.reverse();
+                }
+                ways.push(way(10 + k as i64, &refs));
+            }
+            let mut members: Vec<(i64, &str)> = ways.iter().map(|w| (w.id, "outer")).collect();
+            for i in (1..members.len()).rev() {
+                members.swap(i, rnd(i as u64 + 1) as usize);
+            }
+            let hole = r1 - r0 >= 3 && c1 - c0 >= 3 && rnd(2) == 1;
+            if hole {
+                let (a, b, c, d) = (
+                    100 * (r0 + 1) + c0 + 1,
+                    100 * (r0 + 1) + c0 + 2,
+                    100 * (r0 + 2) + c0 + 2,
+                    100 * (r0 + 2) + c0 + 1,
+                );
+                ways.push(way(99, &[a, b, c, d, a]));
+                members.push((99, "inner"));
+            }
+            let a = run(&ways, &members);
+            assert_eq!(a.dropped_rings, 0, "{ways:?}");
+            assert_eq!(a.polygons.len(), 1, "{ways:?}");
+            let want = ((r1 - r0) * (c1 - c0) - i64::from(hole)) as f64 * 1e-8;
+            let got = a.polygons[0].unsigned_area();
+            assert!((got - want).abs() < want * 1e-6, "area {got} want {want}");
+        }
+    }
+
     #[test]
     fn square_split_into_reversed_pieces() {
         // Square 0 -> 9 -> 909 -> 900 -> 0 in three ways, one reversed.
