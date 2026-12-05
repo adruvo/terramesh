@@ -38,7 +38,7 @@ crates/
   tm-export      GLB writer, engine profiles, heightmaps, splatmaps, instance lists, manifest, credits
   tm-pipeline    orchestration: stages, chunk scheduling, memory cap, progress events, benchmark timings
   terramesh      the CLI binary (clap)
-  tm-gui         later (M9): desktop app
+  tm-gui         desktop app (Tauri 2), runs the CLI and previews the result
   tm-godot       later (M10): Godot editor plugin (gdext, MPL-2.0 isolated here)
 assets/          CC0 textures and models (OSM2World-default-style subset), material definitions
 fixtures/        small test areas (.osm.pbf clips and elevation samples) for tests and benchmarks
@@ -145,11 +145,9 @@ Every export writes `CREDITS.txt` and fills `asset.copyright` in each GLB with t
 - Benchmark job on every PR: fixed areas (a dense old town, a hilly suburb, a large rural area), per-stage time and peak RAM, compared with main.
 - Import smoke tests: scripts that load the output in headless Godot and Blender and fail on import errors.
 
-## GUI (decided in M9)
+## GUI (decided in M9, ADR 0010)
 
-Two candidates, chosen by measuring preview performance on real outputs:
-- **Tauri 2** with MapLibre GL (area picking) and three.js (preview); model loaded through a custom protocol to avoid IPC copies.
-- **Bevy** with egui and the `walkers` map widget; native wgpu preview.
+Tauri 2 with MapLibre GL (area picking) and three.js (preview). The app runs the `terramesh` CLI as a child process with `--progress` (JSON events per stage) and serves the output folder to the preview through a custom protocol.
 
 The GUI only drives `tm-pipeline` through its progress events; no generation logic lives in the GUI.
 

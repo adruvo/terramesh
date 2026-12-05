@@ -1,0 +1,24 @@
+[package]
+name = "tm-gui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Terramesh desktop app"
+publish = false
+
+[[bin]]
+name = "terramesh-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+
+[lints]
+workspace = true

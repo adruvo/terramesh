@@ -115,6 +115,9 @@ struct GenerateArgs {
     /// 576 chunks, 16 x 16 chunk tiles above that. 0 forces one file.
     #[arg(long)]
     tile_chunks: Option<u32>,
+    /// Print progress events as JSON lines on stdout (used by the desktop app).
+    #[arg(long)]
+    progress: bool,
 }
 
 #[derive(Subcommand)]
@@ -520,7 +523,15 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
         tm_elevation::Source::Local(args.dem.clone())
     };
 
+    let progress = args.progress;
+    let emit = |v: serde_json::Value| {
+        if progress {
+            println!("{v}");
+        }
+    };
     for stage in Stage::ALL {
+        emit(serde_json::json!({"event": "stage", "stage": stage.name(), "state": "start"}));
+        let t_stage = std::time::Instant::now();
         timings.measure(stage, || -> Result<()> {
             match stage {
                 Stage::Acquire => {
@@ -644,7 +655,8 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             }
                             Ok(())
                         };
-                        for ((tx, ty), ids) in &tiles {
+                        for (k, ((tx, ty), ids)) in tiles.iter().enumerate() {
+                            emit(serde_json::json!({"event": "tile", "done": k, "total": tiles.len()}));
                             let done = pending.take();
                             let (written, built) = rayon::join(|| flush(done), || inputs.build(ids));
                             written?;
@@ -696,6 +708,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         "axes": "glTF: +x east, +y up, -z north; chunk origin = south-west corner",
                         "height_range": [hmin, hmax],
                         "chunk_size": grid.size,
+                        "skipped": map.as_ref().map(|m| m.stats.clone()).unwrap_or_default(),
                         "chunks": chunk_entries.iter().map(|(j, _)| j).collect::<Vec<_>>(),
                         "files": if tile_files.is_empty() {
                             serde_json::json!({"level": "level.glb", "instances": "instances.json"})
@@ -742,6 +755,10 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
             }
             Ok(())
         })?;
+        emit(
+            serde_json::json!({"event": "stage", "stage": stage.name(), "state": "done",
+            "ms": t_stage.elapsed().as_millis() as u64}),
+        );
     }
 
     if let Some(m) = &map {

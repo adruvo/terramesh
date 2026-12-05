@@ -22,6 +22,12 @@ An export holds `level.glb` (chunks with terrain, roads, buildings, water, veget
 `terrain/` (heightmaps and splatmaps), `manifest.json`, `IMPORT.txt` and `CREDITS.txt`.
 Large areas are split into `tiles/*.glb`. On a 16-thread desktop 25 km² takes about 8 s (4 s when the OSM extract is cached), 100 km² about 15 s with 1.3 GB of memory.
 
+## Desktop app
+
+`terramesh-app` (crate `tm-gui`): pick an area on a map, choose the engine, generate and preview in 3D. See [docs/app.md](docs/app.md).
+
+![Desktop app](docs/screenshots/m9-app-map.jpg)
+
 ## Screenshots
 
 ![Bratislava, 100 km² in 9 tiles, Blender](docs/screenshots/m8-bratislava-100km2-tiles-blender.jpg)

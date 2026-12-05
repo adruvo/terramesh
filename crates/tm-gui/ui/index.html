@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terramesh</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+<script>
+  // Show script errors in the app instead of failing silently.
+  const showError = (msg) => {
+    let el = document.getElementById('fatal');
+    if (!el) { el = document.createElement('div'); el.id = 'fatal'; document.body.prepend(el); }
+    el.textContent = 'Error: ' + msg;
+  };
+  addEventListener('error', (e) => showError(e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')));
+  addEventListener('unhandledrejection', (e) => showError(String(e.reason && (e.reason.stack || e.reason))));
+</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<aside id="side">
+  <header class="brand">
+    <img src="icon.png" alt="" width="28" height="28">
+    <h1>Terramesh</h1>
+  </header>
+
+  <section class="step">
+    <h2><span class="num">1</span> Pick an area</h2>
+    <form id="search-form" class="row" autocomplete="off">
+      <input id="search" type="search" placeholder="Search a place, e.g. Bratislava" aria-label="Search a place">
+      <button type="submit" class="secondary">Search</button>
+    </form>
+    <ul id="results" class="results" hidden></ul>
+    <p class="hint">Click the map to move the square. Drag to pan, scroll to zoom.</p>
+    <div class="presets" role="group" aria-label="Area size presets">
+      <button type="button" data-km="0.6">City block</button>
+      <button type="button" data-km="2">District</button>
+      <button type="button" data-km="5">Town</button>
+      <button type="button" data-km="10">Landscape</button>
+    </div>
+    <label class="field">
+      <span>Size <output id="size-out"></output></span>
+      <input id="size" type="range" min="0.2" max="20" step="0.1" value="2">
+    </label>
+    <p id="area-info" class="info"></p>
+  </section>
+
+  <section class="step">
+    <h2><span class="num">2</span> Settings</h2>
+    <div class="grid2">
+      <label class="field"><span>Engine</span>
+        <select id="profile">
+          <option value="godot">Godot 4</option>
+          <option value="unity">Unity</option>
+          <option value="unreal">Unreal Engine 5</option>
+          <option value="blender">Blender</option>
+        </select>
+      </label>
+      <label class="field"><span>Quality</span>
+        <select id="quality">
+          <option value="fast">Fast</option>
+          <option value="normal" selected>Normal</option>
+          <option value="high">High</option>
+        </select>
+      </label>
+    </div>
+    <label class="field"><span>Output folder</span>
+      <div class="row">
+        <input id="out" type="text" spellcheck="false">
+        <button id="browse" type="button" class="secondary">Browse</button>
+      </div>
+    </label>
+    <details id="style-box">
+      <summary>Style defaults (used where OpenStreetMap has no tags)</summary>
+      <div class="grid2">
+        <label class="field"><span>Storey height (m)</span><input id="st-level" type="number" step="0.1" min="2" max="6"></label>
+        <label class="field"><span>Default storeys</span><input id="st-levels" type="number" step="1" min="1" max="30"></label>
+        <label class="field"><span>Pitched roof up to (m²)</span><input id="st-pitched" type="number" step="10" min="0"></label>
+        <label class="field"><span>Ground floor extra (m)</span><input id="st-extra" type="number" step="0.1" min="0" max="3"></label>
+      </div>
+      <details>
+        <summary>Edit the full style file</summary>
+        <textarea id="style-text" spellcheck="false" rows="14"></textarea>
+      </details>
+      <button id="style-reset" type="button" class="link">Reset to defaults</button>
+    </details>
+  </section>
+
+  <section class="step">
+    <h2><span class="num">3</span> Generate</h2>
+    <div class="row">
+      <button id="generate" type="button" class="primary">Generate level</button>
+      <button id="cancel" type="button" class="secondary" hidden>Cancel</button>
+    </div>
+    <div id="progress" hidden>
+      <div class="bar"><div id="bar-fill"></div></div>
+      <ol id="stages"></ol>
+    </div>
+    <div id="done" hidden>
+      <p id="done-text"></p>
+      <ul id="summary" class="summary"></ul>
+      <div class="row">
+        <button id="open-folder" type="button" class="secondary">Open folder</button>
+        <button id="show-preview" type="button" class="secondary">3D preview</button>
+      </div>
+    </div>
+    <details id="log-box">
+      <summary>Log</summary>
+      <pre id="log"></pre>
+    </details>
+  </section>
+
+  <section class="step" id="recent-box" hidden>
+    <h2>Recent areas</h2>
+    <ul id="recent" class="recent"></ul>
+  </section>
+</aside>
+
+<main>
+  <nav class="tabs" role="tablist">
+    <button role="tab" id="tab-map" aria-selected="true">Map</button>
+    <button role="tab" id="tab-preview" aria-selected="false" disabled>3D preview</button>
+  </nav>
+  <div id="map"></div>
+  <div id="preview" hidden>
+    <canvas id="view"></canvas>
+    <div id="preview-status" class="overlay"></div>
+    <div class="overlay help">Left drag: pan. Right drag: rotate. Scroll: zoom.</div>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
