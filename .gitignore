@@ -5,3 +5,4 @@ target/
 *.osm.pbf
 /tools/screenshots/godot/.godot/
 /tools/screenshots/godot/input/
+!/fixtures/*.osm.pbf
