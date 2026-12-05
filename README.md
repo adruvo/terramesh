@@ -10,7 +10,10 @@ Status: early development (milestone M1 of [docs/plan.md](docs/plan.md)). Archit
 
 ```
 cargo build --release
-target/release/terramesh generate --bbox 17.100,48.138,17.118,48.150 --out out/old-town --benchmark
+# local extract (or omit --osm to download the smallest Geofabrik extract)
+target/release/terramesh generate --bbox 17.100,48.138,17.118,48.150 --osm fixtures/old-town.osm.pbf --out out/old-town --benchmark
+# map model as GeoJSON, for checking the data in QGIS or geojson.io
+target/release/terramesh inspect --bbox 17.100,48.138,17.118,48.150 --osm fixtures/old-town.osm.pbf --out old-town.geojson
 target/release/terramesh cache info
 ```
 

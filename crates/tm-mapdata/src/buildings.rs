@@ -1,0 +1,386 @@
+//! Buildings: outlines, building parts, and resolved heights and roofs.
+//!
+//! Heights follow the Simple 3D Buildings scheme
+//! (<https://wiki.openstreetmap.org/wiki/Simple_3D_Buildings>):
+//! `height` is the total height including the roof, `min_height` lifts the
+//! bottom, and `roof:height` is the part of the height taken by the roof. When
+//! tags are missing, [`Style`] supplies defaults by building type.
+
+use geo::{Area, BoundingRect, Contains, InteriorPoint, Polygon};
+use rayon::prelude::*;
+use rustc_hash::FxHashMap;
+use serde::{Deserialize, Serialize};
+use tm_osm::Tags;
+
+use crate::areas::PolyFeature;
+use crate::style::Style;
+use crate::{Stats, parse};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RoofShape {
+    Flat,
+    Skillion,
+    Gabled,
+    HalfHipped,
+    Hipped,
+    Pyramidal,
+    Gambrel,
+    Mansard,
+    Saltbox,
+    Dome,
+    Onion,
+    Round,
+}
+
+impl RoofShape {
+    pub fn from_tag(v: &str) -> Option<RoofShape> {
+        Some(match v {
+            "flat" => Self::Flat,
+            "skillion" | "lean_to" => Self::Skillion,
+            "gabled" | "double_saltbox" => Self::Gabled,
+            "half-hipped" | "half_hipped" => Self::HalfHipped,
+            "hipped" | "side_hipped" | "crosspitched" => Self::Hipped,
+            "pyramidal" | "cone" => Self::Pyramidal,
+            "gambrel" => Self::Gambrel,
+            "mansard" => Self::Mansard,
+            "saltbox" => Self::Saltbox,
+            "dome" => Self::Dome,
+            "onion" => Self::Onion,
+            "round" => Self::Round,
+            _ => return None,
+        })
+    }
+
+    pub fn is_pitched(self) -> bool {
+        self != Self::Flat
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Roof {
+    pub shape: RoofShape,
+    /// Vertical size of the roof, metres (0 for flat).
+    pub height: f64,
+    /// Direction the roof slope faces (degrees from north), if tagged.
+    pub direction: Option<f64>,
+    /// `along` or `across` the longest side, if tagged.
+    pub across: Option<bool>,
+    pub colour: Option<String>,
+    pub material: Option<String>,
+    /// True when shape or height came from tags, false when from style defaults.
+    pub tagged: bool,
+}
+
+/// One extruded volume: a whole building, or one `building:part`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Mass {
+    pub osm_id: i64,
+    pub footprint: Polygon<f64>,
+    /// Bottom of the walls above ground, metres.
+    pub base: f64,
+    /// Top of the walls (where the roof starts) above ground, metres.
+    pub wall_top: f64,
+    pub roof: Roof,
+    pub colour: Option<String>,
+    pub material: Option<String>,
+    pub levels: Option<f64>,
+}
+
+impl Mass {
+    pub fn total_height(&self) -> f64 {
+        self.wall_top + self.roof.height
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Building {
+    pub osm_id: i64,
+    /// Value of the `building` tag (`yes`, `house`, `church`...).
+    pub kind: String,
+    pub outline: Polygon<f64>,
+    /// What gets rendered: the parts if there are any, otherwise the outline.
+    pub masses: Vec<Mass>,
+}
+
+/// Defaults a part inherits from its building when it has no own tags.
+#[derive(Clone, Default)]
+struct Inherit<'a> {
+    kind: Option<&'a str>,
+    colour: Option<&'a str>,
+    roof_colour: Option<&'a str>,
+    material: Option<&'a str>,
+}
+
+fn resolve(
+    osm_id: i64,
+    t: &Tags,
+    footprint: Polygon<f64>,
+    kind: &str,
+    inherit: &Inherit,
+    style: &Style,
+) -> Mass {
+    let bs = &style.building;
+    let lh = bs.level_height;
+    let tag_len = |k: &str| t.get(k).and_then(parse::length);
+    let tag_num = |k: &str| t.get(k).and_then(parse::number);
+
+    let levels = tag_num("building:levels");
+    let roof_levels = tag_num("roof:levels").unwrap_or(0.0);
+    let base = tag_len("min_height")
+        .or_else(|| tag_num("building:min_level").map(|l| l * lh))
+        .unwrap_or(0.0);
+
+    // Roof shape: tag, or style default by type and size.
+    let tagged_shape = t.get("roof:shape").and_then(RoofShape::from_tag);
+    let area = footprint.unsigned_area();
+    let shape = tagged_shape.unwrap_or_else(|| {
+        let pitched =
+            style.roof.pitched_types.iter().any(|k| k == kind) && area <= style.roof.pitched_max_area;
+        if pitched {
+            RoofShape::from_tag(&style.roof.pitched_shape).unwrap_or(RoofShape::Gabled)
+        } else {
+            RoofShape::Flat
+        }
+    });
+    let mut roof_height = tag_len("roof:height").unwrap_or(if roof_levels > 0.0 {
+        roof_levels * style.roof.roof_level_height
+    } else if shape.is_pitched() {
+        style.roof.default_pitched_height
+    } else {
+        0.0
+    });
+    if !shape.is_pitched() {
+        roof_height = 0.0;
+    }
+
+    let total = tag_len("height");
+    let wall_top = match total {
+        Some(h) => {
+            // Tagged total height includes the roof.
+            if h - roof_height < base + 1.0 {
+                roof_height = ((h - base) * 0.4).max(0.0);
+            }
+            (h - roof_height).max(base + 1.0)
+        }
+        None => {
+            let walls = levels
+                .map(|l| l * lh + bs.ground_extra)
+                .or_else(|| bs.heights.get(kind).map(|h| (h - roof_height).max(bs.min_height)))
+                .unwrap_or_else(|| {
+                    let l = bs.levels.get(kind).copied().unwrap_or(bs.default_levels) as f64;
+                    l * lh + bs.ground_extra
+                });
+            base + walls.max(bs.min_height)
+        }
+    };
+
+    Mass {
+        osm_id,
+        footprint,
+        base,
+        wall_top,
+        roof: Roof {
+            shape,
+            height: roof_height,
+            direction: t.get("roof:direction").and_then(parse::direction),
+            across: t.get("roof:orientation").map(|v| v == "across"),
+            colour: t.get("roof:colour").or(inherit.roof_colour).map(str::to_string),
+            material: t.get("roof:material").map(str::to_string),
+            tagged: tagged_shape.is_some() || t.has("roof:height"),
+        },
+        colour: t
+            .get("building:colour")
+            .or(t.get("colour"))
+            .or(inherit.colour)
+            .map(str::to_string),
+        material: t
+            .get("building:material")
+            .or(inherit.material)
+            .map(str::to_string),
+        levels,
+    }
+}
+
+const CELL: f64 = 64.0;
+
+fn cells(p: &Polygon<f64>) -> impl Iterator<Item = (i32, i32)> {
+    let r = p.bounding_rect().expect("cleaned polygon has points");
+    let (x0, y0) = (
+        (r.min().x / CELL).floor() as i32,
+        (r.min().y / CELL).floor() as i32,
+    );
+    let (x1, y1) = (
+        (r.max().x / CELL).floor() as i32,
+        (r.max().y / CELL).floor() as i32,
+    );
+    (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (x, y)))
+}
+
+pub fn build(polys: &[PolyFeature], style: &Style, stats: &mut Stats) -> Vec<Building> {
+    let outlines: Vec<&PolyFeature> = polys
+        .iter()
+        .filter(|f| f.tags.has("building") && !f.tags.is("building", "no") && !f.tags.has("building:part"))
+        .collect();
+    let parts: Vec<&PolyFeature> = polys.iter().filter(|f| f.tags.has("building:part")).collect();
+
+    // Grid index over outlines for the part lookup.
+    let mut grid: FxHashMap<(i32, i32), Vec<usize>> = FxHashMap::default();
+    for (i, f) in outlines.iter().enumerate() {
+        for c in cells(&f.polygon) {
+            grid.entry(c).or_default().push(i);
+        }
+    }
+    // Assign each part to the smallest outline containing its interior point.
+    let mut parts_of: Vec<Vec<&PolyFeature>> = vec![Vec::new(); outlines.len()];
+    let mut orphan_parts = Vec::new();
+    for p in &parts {
+        let Some(ip) = p.polygon.interior_point() else {
+            continue;
+        };
+        let c = ((ip.x() / CELL).floor() as i32, (ip.y() / CELL).floor() as i32);
+        let owner = grid
+            .get(&c)
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|&i| outlines[i].polygon.contains(&ip))
+            .min_by(|&a, &b| {
+                outlines[a]
+                    .polygon
+                    .unsigned_area()
+                    .total_cmp(&outlines[b].polygon.unsigned_area())
+            });
+        match owner {
+            Some(i) => parts_of[i].push(p),
+            None => orphan_parts.push(*p),
+        }
+    }
+    *stats.entry("building_parts_without_outline".into()).or_default() += orphan_parts.len() as u64;
+
+    let mut out: Vec<Building> = outlines
+        .par_iter()
+        .zip(parts_of.par_iter())
+        .map(|(f, ps)| {
+            let kind = f.tags.get("building").unwrap_or("yes");
+            let outline_mass = resolve(
+                f.osm_id,
+                &f.tags,
+                f.polygon.clone(),
+                kind,
+                &Inherit::default(),
+                style,
+            );
+            let masses = if ps.is_empty() {
+                vec![outline_mass]
+            } else {
+                let inherit = Inherit {
+                    kind: Some(kind),
+                    colour: f.tags.get("building:colour").or(f.tags.get("colour")),
+                    roof_colour: f.tags.get("roof:colour"),
+                    material: f.tags.get("building:material"),
+                };
+                ps.iter()
+                    .map(|p| {
+                        let pk = match p.tags.get("building:part") {
+                            Some("yes") | None => inherit.kind.unwrap_or("yes"),
+                            Some(v) => v,
+                        };
+                        resolve(p.osm_id, &p.tags, p.polygon.clone(), pk, &inherit, style)
+                    })
+                    .collect()
+            };
+            Building {
+                osm_id: f.osm_id,
+                kind: kind.to_string(),
+                outline: f.polygon.clone(),
+                masses,
+            }
+        })
+        .collect();
+    // Parts without an outline still get built, as their own building.
+    for p in orphan_parts {
+        let kind = match p.tags.get("building:part") {
+            Some("yes") | None => "yes",
+            Some(v) => v,
+        };
+        out.push(Building {
+            osm_id: p.osm_id,
+            kind: kind.to_string(),
+            outline: p.polygon.clone(),
+            masses: vec![resolve(
+                p.osm_id,
+                &p.tags,
+                p.polygon.clone(),
+                kind,
+                &Inherit::default(),
+                style,
+            )],
+        });
+    }
+    out.sort_by_key(|b| b.osm_id);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geo::polygon;
+
+    fn sq(size: f64) -> Polygon<f64> {
+        polygon![(x: 0.0, y: 0.0), (x: size, y: 0.0), (x: size, y: size), (x: 0.0, y: size), (x: 0.0, y: 0.0)]
+    }
+
+    fn mass(pairs: &[(&str, &str)], size: f64) -> Mass {
+        let t = Tags::all(pairs.iter().copied());
+        let kind = t.get("building").unwrap_or("yes").to_string();
+        resolve(1, &t, sq(size), &kind, &Inherit::default(), &Style::default())
+    }
+
+    #[test]
+    fn heights_from_tags_and_defaults() {
+        // Tagged height includes the roof.
+        let m = mass(
+            &[
+                ("building", "yes"),
+                ("height", "20"),
+                ("roof:shape", "gabled"),
+                ("roof:height", "5"),
+            ],
+            20.0,
+        );
+        assert_eq!(m.wall_top, 15.0);
+        assert_eq!(m.total_height(), 20.0);
+        // Levels.
+        let m = mass(&[("building", "apartments"), ("building:levels", "6")], 30.0);
+        assert!((m.wall_top - 18.5).abs() < 1e-9);
+        assert_eq!(m.roof.shape, RoofShape::Flat);
+        // Small house gets a default gabled roof.
+        let m = mass(&[("building", "house")], 10.0);
+        assert_eq!(m.roof.shape, RoofShape::Gabled);
+        assert!(!m.roof.tagged);
+        assert!(m.total_height() > m.wall_top);
+        // Big house footprint gets a flat roof.
+        assert_eq!(mass(&[("building", "house")], 30.0).roof.shape, RoofShape::Flat);
+        // Type height table.
+        assert_eq!(mass(&[("building", "garage")], 6.0).roof.shape, RoofShape::Gabled);
+        assert!(mass(&[("building", "industrial")], 50.0).wall_top >= 8.0);
+        // min_height lifts the base.
+        let m = mass(
+            &[("building", "yes"), ("min_height", "4"), ("height", "10")],
+            40.0,
+        );
+        assert_eq!(m.base, 4.0);
+        assert_eq!(m.wall_top, 10.0);
+        // Absurd values do not break the walls.
+        let m = mass(
+            &[
+                ("building", "yes"),
+                ("height", "2"),
+                ("roof:height", "5"),
+                ("roof:shape", "gabled"),
+            ],
+            10.0,
+        );
+        assert!(m.wall_top > m.base && m.roof.height >= 0.0);
+    }
+}

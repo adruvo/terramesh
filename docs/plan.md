@@ -34,7 +34,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Done when:** CI is green on all three OSes, the benchmark prints a table, projection round-trip tests pass under 1 mm error over 50 km.
 
-## M1 - Data in (about 2 weeks)
+## M1 - Data in (about 2 weeks) - done 2026-12-05
 
 - `tm-cache`: cache dir, TTL, negative entries, resumable downloads, hash-keyed derived data.
 - `tm-osm`: osmpbf two-pass bbox filter with buffer; Geofabrik index download and smallest-extract picker; optional Overpass client (only with user URL); multipolygon ring assembler.
@@ -42,6 +42,8 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 - Debug output: `terramesh inspect` writes MapData as GeoJSON for visual checks.
 
 **Done when:** all fixtures parse; a 25 km² area parses in under 15 s from a cached country extract (to be measured); ring assembly passes a set of broken-multipolygon cases; output is deterministic.
+
+**Result:** all three fixtures build; Bratislava 17.07,48.12,17.14,48.165 parses in 4.4 s and builds the map model in 0.3 s (200 MB peak RAM); ring assembly tests cover reversed pieces, holes, gaps, missing members and orphan inners; a fixture test compares two full runs. Decisions in `docs/adr/0002-osm-input-and-map-model.md`.
 
 ## M2 - Terrain and first level (about 2 weeks)
 

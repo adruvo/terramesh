@@ -1,6 +1,6 @@
 [package]
 name = "tm-osm"
-description = "Terramesh: OpenStreetMap PBF reading and multipolygon assembly"
+description = "Terramesh: OpenStreetMap PBF reading, Geofabrik extracts and multipolygon assembly"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,17 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+tm-core.workspace = true
+tm-cache.workspace = true
+osmpbf.workspace = true
+geo.workspace = true
+rustc-hash.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ureq.workspace = true
 
 [lints]
 workspace = true

@@ -88,7 +88,7 @@ Typed, engine-independent model between raw OSM and meshes:
 - `Area`: landuse, natural, leisure, water polygons with a class.
 - `Waterway`, `Barrier`, `PointFeature` (tree, lamp, bench...).
 - Every element keeps its OSM id only for determinism and debug output, never written to the default export.
-- Serialisable (rkyv) so it can be cached, inspected, and later edited in the GUI (Arnis users asked for this, issues #400 and #274).
+- Serialisable (serde; cached as postcard + lz4, see ADR 0002) so it can be cached, inspected, and later edited in the GUI (Arnis users asked for this, issues #400 and #274).
 
 ### Defaults
 Missing tags are the normal case (only about 5% of buildings have a height). Defaults live in one data file per region style (`assets/styles/default.toml`): building heights by type, roof shapes by type and area, road widths and lanes by class, sidewalk rules, tree spacing. Users can override them.

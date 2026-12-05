@@ -1,0 +1,149 @@
+# Default style: values used when OpenStreetMap tags are missing.
+# Only about 5% of buildings have a height tag, so these numbers decide how
+# most of the world looks. Override any of them with --style <file>.
+
+[building]
+level_height = 3.0        # metres per storey
+ground_extra = 0.5        # extra height of the ground floor and parapet
+default_levels = 2
+min_height = 2.5
+
+# Storeys by building=* value when neither height nor levels are tagged.
+[building.levels]
+house = 2
+detached = 2
+semidetached_house = 2
+terrace = 2
+bungalow = 1
+residential = 4
+apartments = 5
+dormitory = 4
+hotel = 5
+commercial = 3
+retail = 2
+office = 5
+public = 3
+civic = 3
+government = 4
+school = 3
+university = 4
+college = 3
+hospital = 5
+kindergarten = 1
+train_station = 2
+
+# Fixed heights (metres) for building types where storeys make no sense.
+[building.heights]
+industrial = 8.0
+warehouse = 9.0
+manufacture = 9.0
+hangar = 10.0
+garage = 2.8
+garages = 2.8
+carport = 2.6
+shed = 2.6
+hut = 2.6
+cabin = 3.5
+roof = 4.0
+kiosk = 3.0
+service = 3.5
+transformer_tower = 6.0
+church = 14.0
+chapel = 7.0
+cathedral = 25.0
+mosque = 12.0
+synagogue = 12.0
+temple = 10.0
+farm_auxiliary = 6.0
+barn = 7.0
+stable = 5.0
+greenhouse = 3.5
+static_caravan = 3.0
+construction = 6.0
+ruins = 4.0
+castle = 15.0
+stadium = 18.0
+sports_hall = 10.0
+parking = 9.0
+
+[roof]
+# Pitched roofs are the default for these types when roof:shape is missing
+# and the footprint is small; everything else gets a flat roof.
+pitched_types = ["house", "detached", "semidetached_house", "terrace", "bungalow", "farm",
+  "farm_auxiliary", "barn", "stable", "cabin", "hut", "shed", "church", "chapel", "garage",
+  "yes", "residential"]
+pitched_max_area = 300.0  # square metres
+pitched_shape = "gabled"
+roof_level_height = 2.5   # metres per roof:levels
+default_pitched_height = 3.5
+default_angle = 35.0      # degrees, used when only roof:angle style is needed
+
+# Road classes: total lanes (both directions), lane width, sidewalks by default.
+[road.motorway]
+lanes = 4
+lane_width = 3.75
+shoulder = 2.5
+[road.trunk]
+lanes = 4
+lane_width = 3.5
+shoulder = 1.5
+[road.primary]
+lanes = 2
+lane_width = 3.5
+sidewalk = true
+[road.secondary]
+lanes = 2
+lane_width = 3.25
+sidewalk = true
+[road.tertiary]
+lanes = 2
+lane_width = 3.0
+sidewalk = true
+[road.unclassified]
+lanes = 2
+lane_width = 2.75
+[road.residential]
+lanes = 2
+lane_width = 2.75
+sidewalk = true
+[road.living_street]
+lanes = 1
+lane_width = 4.0
+[road.service]
+lanes = 1
+lane_width = 3.5
+[road.pedestrian]
+lanes = 1
+lane_width = 6.0
+[road.track]
+lanes = 1
+lane_width = 2.5
+[road.footway]
+lanes = 1
+lane_width = 2.0
+[road.path]
+lanes = 1
+lane_width = 1.5
+[road.cycleway]
+lanes = 1
+lane_width = 2.0
+[road.steps]
+lanes = 1
+lane_width = 2.0
+[road.bus]
+lanes = 1
+lane_width = 3.5
+[road.other]
+lanes = 1
+lane_width = 3.0
+
+[sidewalk]
+width = 2.0
+
+[waterway]
+river = 15.0
+canal = 10.0
+stream = 2.5
+ditch = 1.5
+drain = 1.5
+other = 2.0
