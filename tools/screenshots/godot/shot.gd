@@ -29,6 +29,7 @@ func _ready() -> void:
 	if level == null:
 		_fail("glTF scene generation failed for " + in_path)
 		return
+	_hide_collision(level)
 
 	# Render into an offscreen SubViewport so the output size does not depend on the window/screen.
 	var vp := SubViewport.new()
@@ -173,3 +174,13 @@ func _ensure_vertex_colour(mi: MeshInstance3D) -> int:
 func _fail(msg: String) -> void:
 	printerr("godot_shot: " + msg)
 	get_tree().quit(1)
+
+
+# Runtime GLTFDocument keeps collision-only nodes visible (the editor importer would
+# turn them into shapes): hide them like the editor does.
+func _hide_collision(n: Node) -> void:
+	var s := String(n.name)
+	if n is Node3D and (s.contains("-colonly") or s.contains("_collision") or s.begins_with("UCX_")):
+		(n as Node3D).visible = false
+	for c in n.get_children():
+		_hide_collision(c)
