@@ -60,3 +60,16 @@ jobs:
           hilly-town 18.885,48.440,18.920,48.465
           rural-river 18.840,49.160,18.890,49.190
           LIST
+      - name: Godot plugin builds a scene
+        run: |
+          export GODOT=~/engines/godot
+          proj=/tmp/plugin-test
+          cp -r examples/godot "$proj"
+          cp tools/import_check/godot_plugin_test.gd "$proj/"
+          target/release/terramesh generate --bbox 17.100,48.138,17.118,48.150 --osm fixtures/old-town.osm.pbf --dem fixtures/old-town.dem.tif --out "$proj/terramesh/test"
+          "$GODOT" --headless --path "$proj" --import > /dev/null 2>&1 || true
+          "$GODOT" --headless --path "$proj" --script res://godot_plugin_test.gd
+      - name: Blender example file builds
+        run: |
+          ~/engines/blender/blender -b --factory-startup --python examples/blender/build_example.py -- /tmp/out/old-town-blender /tmp/old-town.blend
+          test -s /tmp/old-town.blend

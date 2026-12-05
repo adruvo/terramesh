@@ -4293,7 +4293,7 @@ dependencies = [
 
 [[package]]
 name = "terramesh"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4422,7 +4422,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tm-cache"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "dirs 6.0.0",
@@ -4436,7 +4436,7 @@ dependencies = [
 
 [[package]]
 name = "tm-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -4444,7 +4444,7 @@ dependencies = [
 
 [[package]]
 name = "tm-elevation"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rayon",
  "thiserror 2.0.21",
@@ -4456,7 +4456,7 @@ dependencies = [
 
 [[package]]
 name = "tm-export"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "png",
  "rayon",
@@ -4469,7 +4469,7 @@ dependencies = [
 
 [[package]]
 name = "tm-geom"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "geo",
  "geo-straight-skeleton",
@@ -4482,7 +4482,7 @@ dependencies = [
 
 [[package]]
 name = "tm-gui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "dirs 6.0.0",
  "serde",
@@ -4494,11 +4494,11 @@ dependencies = [
 
 [[package]]
 name = "tm-landcover"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "tm-mapdata"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "geo",
  "rayon",
@@ -4514,7 +4514,7 @@ dependencies = [
 
 [[package]]
 name = "tm-osm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "geo",
  "osmpbf",
@@ -4531,7 +4531,7 @@ dependencies = [
 
 [[package]]
 name = "tm-pipeline"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "libc",
  "serde",

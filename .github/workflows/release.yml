@@ -1,0 +1,91 @@
+name: Release packages
+
+# Builds the desktop app with the terramesh CLI as a sidecar on Windows, Linux
+# and macOS (universal), plus portable archives and the Godot plugin, and
+# attaches them to a DRAFT GitHub release. Publishing the draft is a manual
+# step (docs/release.md).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag for the draft (e.g. v1.0.0-rc.1)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            triple: x86_64-pc-windows-msvc
+            ext: .exe
+          - os: ubuntu-22.04
+            triple: x86_64-unknown-linux-gnu
+            ext: ""
+          - os: macos-latest
+            triple: universal-apple-darwin
+            ext: ""
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev libayatana-appindicator3-dev patchelf > /dev/null
+      - name: Build the CLI (sidecar)
+        shell: bash
+        run: |
+          mkdir -p crates/tm-gui/binaries
+          if [ "${{ matrix.os }}" = macos-latest ]; then
+            cargo build --release -p terramesh --target aarch64-apple-darwin
+            cargo build --release -p terramesh --target x86_64-apple-darwin
+            lipo -create -output crates/tm-gui/binaries/terramesh-universal-apple-darwin \
+              target/aarch64-apple-darwin/release/terramesh target/x86_64-apple-darwin/release/terramesh
+            cp crates/tm-gui/binaries/terramesh-universal-apple-darwin crates/tm-gui/binaries/terramesh-aarch64-apple-darwin
+            cp crates/tm-gui/binaries/terramesh-universal-apple-darwin crates/tm-gui/binaries/terramesh-x86_64-apple-darwin
+          else
+            cargo build --release -p terramesh
+            cp target/release/terramesh${{ matrix.ext }} crates/tm-gui/binaries/terramesh-${{ matrix.triple }}${{ matrix.ext }}
+          fi
+      - name: Build the app and installers
+        shell: bash
+        working-directory: crates/tm-gui
+        run: |
+          args=""
+          [ "${{ matrix.os }}" = macos-latest ] && args="--target universal-apple-darwin"
+          npx --yes @tauri-apps/cli@2 build $args --config '{"bundle":{"externalBin":["binaries/terramesh"]}}'
+      - name: Collect files
+        shell: bash
+        run: |
+          mkdir -p dist
+          v="${TAG#v}"
+          root=target; [ "${{ matrix.os }}" = macos-latest ] && root=target/universal-apple-darwin
+          find "$root/release/bundle" -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' \) -exec cp {} dist/ \;
+          name="terramesh-$v-${{ matrix.triple }}"
+          mkdir -p "$name"
+          cp crates/tm-gui/binaries/terramesh-${{ matrix.triple }}${{ matrix.ext }} "$name/terramesh${{ matrix.ext }}"
+          if [ "${{ runner.os }}" = Windows ]; then cp target/release/terramesh-app.exe "$name/"; fi
+          cp README.md LICENSE-MIT LICENSE-APACHE NOTICE "$name/"
+          if [ "${{ runner.os }}" = Windows ]; then 7z a -bd "dist/$name-portable.zip" "$name" > /dev/null; else tar czf "dist/$name.tar.gz" "$name"; fi
+          if [ "${{ runner.os }}" = Linux ]; then (cd examples/godot && zip -qr "../../dist/terramesh-godot-plugin-$v.zip" addons/terramesh); fi
+          ls -la dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Terramesh ${{ env.TAG }}
+          draft: true
+          files: dist/*

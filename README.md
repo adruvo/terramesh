@@ -4,7 +4,16 @@ Turn any real place into a game-ready 3D level.
 
 Terramesh reads OpenStreetMap and elevation data for an area you choose and generates terrain, roads, buildings, water and vegetation, exported as glTF for Godot, Unity, Unreal and Blender.
 
-Status: in development, milestones M0 to M8 of [docs/plan.md](docs/plan.md) done. Architecture: [docs/architecture.md](docs/architecture.md).
+![Bratislava old town, generated in about a second](docs/screenshots/orbit.gif)
+
+Version 1.0 release candidate: command line, desktop app and Godot plugin. [Install](docs/install.md) ·
+[CLI reference](docs/cli.md) · [Engines](docs/engines.md) · [Data and licences](docs/data-and-licences.md) ·
+[Architecture](docs/architecture.md) · [Plan](docs/plan.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+## Install
+
+Download the installer for Windows, Linux or macOS from the [releases page](https://github.com/adruvo/terramesh/releases);
+it holds the desktop app and the `terramesh` command line. See [docs/install.md](docs/install.md).
 
 ## Build
 
@@ -28,8 +37,16 @@ Large areas are split into `tiles/*.glb`. On a 16-thread desktop 25 km² takes a
 
 ![Desktop app](docs/screenshots/m9-app-map.jpg)
 
+## Godot plugin
+
+Copy `examples/godot/addons/terramesh/` into a Godot 4 project and enable it: a dock lets you search a place and
+generate the level straight into the project, with collisions, a camera and lighting. See [examples/godot](examples/godot).
+
+![Scene made by the Godot plugin](docs/screenshots/m10-godot-plugin-scene.jpg)
+
 ## Screenshots
 
+![Old town, Blender example file](docs/screenshots/m10-blender-example.jpg)
 ![Bratislava, 100 km² in 9 tiles, Blender](docs/screenshots/m8-bratislava-100km2-tiles-blender.jpg)
 ![Strečno and the Váh, Blender](docs/screenshots/m6-strecno-blender.jpg)
 ![Bratislava old town roofs, Blender](docs/screenshots/m5-old-town-roofs-blender.jpg)

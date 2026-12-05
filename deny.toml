@@ -1,0 +1,12 @@
+# cargo deny check licenses: permissive licences only, never GPL or LGPL (docs/data-and-licences.md).
+[licenses]
+allow = [
+  "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+  "ISC", "Zlib", "0BSD", "Unlicense", "CC0-1.0", "Unicode-3.0", "CDLA-Permissive-2.0",
+  # file-level copyleft, used unmodified: cssparser, selectors, dtoa-short (Tauri), option-ext (dirs)
+  "MPL-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "allow"

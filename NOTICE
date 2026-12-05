@@ -2,5 +2,22 @@ Terramesh
 Copyright (c) 2026 Terramesh contributors
 Licensed under either of Apache License 2.0 or MIT license, at your option.
 
-Third-party work this project ports or adapts is listed below with its licence.
-Entries are added when such code lands.
+Third-party work included in the Terramesh packages, with its licence.
+No code from other projects is ported into the Rust crates.
+
+MapLibre GL JS 6 (crates/tm-gui/ui/vendor/maplibre-gl*)
+  Copyright (c) 2023, MapLibre contributors; Copyright (c) 2020, Mapbox; and the
+  bundled parts credited in the licence file (Evan Wallace, Mike Bostock and others)
+  BSD-3-Clause, full text in crates/tm-gui/ui/vendor/LICENSE-maplibre.txt
+
+three.js r187 (crates/tm-gui/ui/vendor/three*, vendor/addons)
+  Copyright (c) 2010-2026 three.js authors
+  MIT, full text in crates/tm-gui/ui/vendor/LICENSE-three.txt
+
+Tauri 2 and the Rust crates listed in Cargo.lock
+  MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 or similar permissive licences
+  (checked with cargo-deny, deny.toml). MPL-2.0 (file-level copyleft) applies
+  unmodified to cssparser, selectors, dtoa-short and option-ext; their source is on crates.io.
+
+Data used by generated levels is credited in each export's CREDITS.txt;
+see docs/data-and-licences.md.

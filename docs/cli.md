@@ -1,0 +1,63 @@
+# Command line reference
+
+`terramesh [--cache-dir DIR] [-v|-vv] <command>`
+
+| Command | What it does |
+|---|---|
+| `generate` | Generate a level for an area |
+| `inspect` | Read an area and write its map model as GeoJSON (for checking data) |
+| `cache info` / `cache clear` | Show or delete the download and derived-data cache |
+
+## generate
+
+```
+terramesh generate --bbox 17.100,48.138,17.118,48.150 --out out/old-town
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--bbox lon,lat,lon,lat` | required | Area as min_lon,min_lat,max_lon,max_lat (WGS84 degrees) |
+| `-o, --out DIR` | required | Output directory |
+| `--profile` | `godot` | `godot`, `unity`, `unreal`, `blender`: collision naming and terrain files ([engines.md](engines.md)) |
+| `--quality` | `normal` | `fast`, `normal`, `high` |
+| `--osm FILE` | download | Local `.osm.pbf`. Without it the smallest Geofabrik extract covering the area is downloaded and cached |
+| `--overpass URL` | | Your own Overpass server instead of a `.osm.pbf` |
+| `--dem FILE` | download | Local elevation GeoTIFF(s) in lon/lat. Without it Copernicus GLO-30 is downloaded |
+| `--style FILE` | built in | Style TOML overriding heights and widths ([assets/styles/default.toml](../assets/styles/default.toml)) |
+| `--buffer M` | 200 | Extra data read around the area so edge features stay whole |
+| `--chunk-size M` | 256 | Chunk size (chunk size / terrain spacing must be a power of two) |
+| `--terrain-spacing M` | 2 | Terrain grid spacing |
+| `--tile-chunks N` | auto | GLB tiles of N x N chunks; auto = one file up to 576 chunks, 16 x 16 above. 0 forces one file |
+| `--seed N` | 0 | Seed for random choices (output is deterministic for a given seed) |
+| `--benchmark` | | Print per-stage timings and peak memory |
+| `--benchmark-json FILE` | | Write the timings as JSON |
+| `--progress` | | JSON lines on stdout (below) |
+| `--debug` | | Also write debug data into `<out>/debug/` |
+
+### Output
+
+`level.glb` or `tiles/tile_X_Y.glb`, `instances.json`, `terrain/` (heightmaps, splatmaps),
+`manifest.json`, `IMPORT.txt`, `CREDITS.txt`. The manifest lists chunks, tiles, height range,
+data sources and the features skipped for bad data.
+
+### Progress events
+
+With `--progress` every line on stdout is one JSON object:
+
+```
+{"event":"stage","stage":"acquire","state":"start","ms":0}
+{"event":"stage","stage":"acquire","state":"done","ms":1840}
+{"event":"tile","done":3,"total":9}
+```
+
+Stages in order: `acquire`, `parse`, `mapdata`, `ground`, `chunks`, `export`. The process exits
+with 0 on success; errors go to stderr.
+
+## Environment
+
+| Variable | Meaning |
+|---|---|
+| `TERRAMESH_CACHE_DIR` | Cache directory (same as `--cache-dir`) |
+| `TERRAMESH_BIN` | Used by the desktop app and the Godot plugin to find the CLI |
+| `TERRAMESH_CONFIG_DIR` | Settings folder of the desktop app |
+| `RUST_LOG` | Log filter, for example `terramesh=debug` |

@@ -1,0 +1,10 @@
+; Example project for the Terramesh Godot plugin (addons/terramesh).
+config_version=5
+
+[application]
+config/name="Terramesh example"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.4")
+
+[editor_plugins]
+enabled=PackedStringArray("res://addons/terramesh/plugin.cfg")
