@@ -15,6 +15,7 @@ fills `asset.copyright` in each GLB with the sources actually used. Ship that te
 | Source | Licence | Attribution |
 |---|---|---|
 | OpenStreetMap (via Geofabrik extracts or your Overpass) | ODbL 1.0 | © OpenStreetMap contributors |
+| Mapterhorn terrain tiles (default elevation) | per source: national terrain models under CC BY 4.0, Datenlizenz Deutschland, OGD, Licence Ouverte, CC0 and others; GLO-30 elsewhere | The sources of the area, taken from Mapterhorn's coverage index (name, producer, licence, link) |
 | Copernicus DEM GLO-30 | Copernicus DEM licence (free, attribution) | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA |
 | Your own `--dem` / `--osm` files | yours | as you need |
 
@@ -29,7 +30,8 @@ data itself and publish it, that database must stay ODbL. See
 | Service | Used by | Policy |
 |---|---|---|
 | Geofabrik downloads | CLI, when no `--osm` | Downloads are cached; please do not script mass downloads |
-| Copernicus DEM on AWS Open Data | CLI, when no `--dem` | Cached per tile |
+| Mapterhorn (tiles.mapterhorn.com, download.mapterhorn.com) | CLI, default elevation | Only the tiles of the area at the needed zoom, cached for 30 days; no key, no rate limit stated |
+| Copernicus DEM on AWS Open Data | CLI, `--elevation copernicus` or when Mapterhorn is unreachable | Cached per tile |
 | Nominatim (OSM Foundation) | app and Godot plugin search box | One request per search, with a User-Agent, as the usage policy asks |
 | OpenFreeMap tiles | app map | Free, no key; © OpenMapTiles © OpenStreetMap contributors |
 

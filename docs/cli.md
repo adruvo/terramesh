@@ -22,7 +22,8 @@ terramesh generate --bbox 17.100,48.138,17.118,48.150 --out out/old-town
 | `--quality` | `normal` | `fast`, `normal`, `high` |
 | `--osm FILE` | download | Local `.osm.pbf`. Without it the smallest Geofabrik extract covering the area is downloaded and cached |
 | `--overpass URL` | | Your own Overpass server instead of a `.osm.pbf` |
-| `--dem FILE` | download | Local elevation GeoTIFF(s) in lon/lat. Without it Copernicus GLO-30 is downloaded |
+| `--dem FILE` | download | Local elevation GeoTIFF(s) in lon/lat; overrides `--elevation` |
+| `--elevation mapterhorn\|copernicus` | mapterhorn | Mapterhorn: national terrain models (1 m LiDAR in SK, AT, DE, CH, PL and more) where published, GLO-30 elsewhere; falls back to Copernicus if unreachable. Copernicus: GLO-30 only |
 | `--style FILE` | built in | Style TOML overriding heights and widths ([assets/styles/default.toml](../assets/styles/default.toml)) |
 | `--buffer M` | 200 | Extra data read around the area so edge features stay whole |
 | `--chunk-size M` | 256 | Chunk size (chunk size / terrain spacing must be a power of two) |

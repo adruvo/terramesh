@@ -1,12 +1,15 @@
 //! Elevation for Terramesh: load rasters for an area and resample them onto
 //! the local [`Heightfield`].
 //!
-//! Sources, in order of preference: local GeoTIFF files given by the user,
-//! then Copernicus GLO-30 (downloaded and cached). Copernicus is a surface
-//! model, so buildings and other narrow peaks are removed with a small
-//! morphological opening before resampling (ADR 0003).
+//! Sources: local GeoTIFF files given by the user; Mapterhorn tiles (the
+//! default: national terrain models where published, GLO-30 elsewhere,
+//! ADR 0014); Copernicus GLO-30 tiles (also the fallback when Mapterhorn
+//! cannot be reached). Copernicus is a surface model, so buildings and other
+//! narrow peaks are removed with a small morphological opening before
+//! resampling (ADR 0003); national terrain models are used as they are.
 
 pub mod copernicus;
+pub mod mapterhorn;
 pub mod raster;
 
 use std::path::PathBuf;
@@ -37,13 +40,40 @@ pub enum Source {
     Local(Vec<PathBuf>),
     /// Copernicus GLO-30 surface model, downloaded per 1x1 degree tile.
     Copernicus,
+    /// Mapterhorn terrain tiles; falls back to Copernicus if they cannot be loaded.
+    Mapterhorn,
+}
+
+/// A loaded raster in either geographic or Web Mercator pixels.
+enum Raster {
+    Geo(GeoRaster),
+    Merc(mapterhorn::MercRaster),
+}
+
+impl Raster {
+    fn covers(&self, lon: f64, lat: f64) -> bool {
+        match self {
+            Raster::Geo(r) => r.covers(lon, lat),
+            Raster::Merc(r) => r.covers(lon, lat),
+        }
+    }
+
+    fn sample(&self, lon: f64, lat: f64) -> f32 {
+        match self {
+            Raster::Geo(r) => r.sample(lon, lat),
+            Raster::Merc(r) => r.sample(lon, lat),
+        }
+    }
 }
 
 /// What [`load`] returns besides the grid.
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub heightfield: Heightfield,
-    pub source: DataSource,
+    /// Every source that contributed (for the credits).
+    pub sources: Vec<DataSource>,
+    /// The heights are a surface model (GLO-30): forest canopy is still in them.
+    pub surface_model: bool,
     /// Samples that had no data and were filled from neighbours.
     pub filled: usize,
 }
@@ -78,30 +108,54 @@ pub fn load(
     }
     .buffered(100.0);
 
-    let (paths, data_source, open) = match source {
-        Source::Local(p) => (
-            p.clone(),
-            DataSource::Other {
+    let mut sources = Vec::new();
+    let mut surface_model = false;
+    let mut rasters: Vec<Raster> = Vec::new();
+    let mut source = source.clone();
+    if let Source::Mapterhorn = source {
+        match mapterhorn::load(cache, &window, spacing) {
+            Ok(mut m) => {
+                // Only GLO-30 here: a surface model, remove buildings as for Copernicus.
+                if m.finest_m >= 10.0 {
+                    surface_model = true;
+                    raster::open3_grid(m.raster.width, m.raster.height, &mut m.raster.data);
+                }
+                sources = m.sources;
+                rasters.push(Raster::Merc(m.raster));
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "Mapterhorn unavailable, using Copernicus GLO-30");
+                source = Source::Copernicus;
+            }
+        }
+    }
+    let files = match &source {
+        Source::Local(p) => {
+            sources.push(DataSource::Other {
                 name: "Local elevation".into(),
                 attribution: "Elevation data supplied by the user".into(),
-            },
-            false,
-        ),
-        Source::Copernicus => (
-            copernicus::ensure_tiles(cache, &window)?,
-            DataSource::CopernicusGlo30,
-            true,
-        ),
+            });
+            Some((p.clone(), false))
+        }
+        Source::Copernicus => {
+            sources.push(DataSource::CopernicusGlo30);
+            surface_model = true;
+            Some((copernicus::ensure_tiles(cache, &window)?, true))
+        }
+        Source::Mapterhorn => None,
     };
-    let mut rasters: Vec<GeoRaster> = paths
-        .par_iter()
-        .map(|p| raster::read_window(p, &window))
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .flatten()
-        .collect();
-    if open {
-        rasters.par_iter_mut().for_each(|r| r.open3());
+    if let Some((paths, open)) = files {
+        let mut geo: Vec<GeoRaster> = paths
+            .par_iter()
+            .map(|p| raster::read_window(p, &window))
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        if open {
+            geo.par_iter_mut().for_each(|r| r.open3());
+        }
+        rasters.extend(geo.into_iter().map(Raster::Geo));
     }
 
     // Exact lon/lat on a coarse lattice.
@@ -140,7 +194,8 @@ pub fn load(
     let filled = fill_gaps(&mut hf);
     Ok(Loaded {
         heightfield: hf,
-        source: data_source,
+        sources,
+        surface_model,
         filled,
     })
 }

@@ -31,7 +31,7 @@ crates/
   tm-core        shared types: Bbox, LatLon, local coordinates, Projection, Chunk grid, Settings, errors, credits registry
   tm-cache       on-disk cache (postcard + lz4, ADR 0002), cache dir and TTL, HTTP download with resume (ureq)
   tm-osm         PBF reading (osmpbf, two-pass bbox filter), Geofabrik extract picker, optional Overpass client, multipolygon assembly
-  tm-elevation   providers: Copernicus GLO-30 COG, Mapterhorn PMTiles, AWS Terrarium, local GeoTIFF; resampling and postprocess
+  tm-elevation   providers: Mapterhorn terrain tiles, Copernicus GLO-30, local GeoTIFF; resampling, opening and canopy removal for surface models (ADR 0014)
   tm-landcover   ESA WorldCover COG reader
   tm-mapdata     the editable middle layer: road network graph, areas, buildings, water, trees; cleanup and conflation
   tm-geom        geometry builders: terrain, roads and junctions, buildings and roofs, straight skeleton, water, vegetation scatter
@@ -97,7 +97,7 @@ Missing tags are the normal case (only about 5% of buildings have a height). Def
 - Heightfield first, mesh second. Conforming (roads, water) edits the raster, so it is fast and simple.
 - RTIN per chunk with forced full-resolution borders (no seams) and normals from the full-resolution field. Delatin as `--quality high`.
 - Ground colour is a per-chunk texture (1 m per pixel) rasterised from areas, roads and building footprints, not vertex colours (ADR 0003).
-- Elevation priority: local GeoTIFF/LiDAR if given, else Mapterhorn (licence allowlist), else Copernicus GLO-30, else AWS Terrarium.
+- Elevation priority: local GeoTIFF/LiDAR if given, else Mapterhorn tiles (national terrain models where published, GLO-30 elsewhere; credits from its coverage index), else Copernicus GLO-30 (ADR 0014). AWS Terrarium is not used: Mapterhorn covers the same ground with newer data.
 
 ### Roads
 - Width from `width`, `lanes`, class defaults; tag interpretation ported from osm2streets (Apache-2.0, with attribution).
@@ -122,7 +122,7 @@ Missing tags are the normal case (only about 5% of buildings have a height). Def
 | `unreal` | GLB | shared meshes + instances.json | `UCX_` (to be verified with Interchange) | 16-bit PNG at Landscape sizes + printed Z scale |
 | `blender` | GLB, optional meshopt | EXT_mesh_gpu_instancing | none | EXR |
 
-Every export writes `CREDITS.txt` and fills `asset.copyright` in each GLB with the sources actually used (OSM, Copernicus, Mapterhorn sources from `attribution.json`, WorldCover, Overture).
+Every export writes `CREDITS.txt` and fills `asset.copyright` in each GLB with the sources actually used (OSM, Copernicus, Mapterhorn sources from its coverage index, WorldCover, Overture).
 
 ## Caching
 

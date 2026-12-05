@@ -9,6 +9,10 @@ follow [Semantic Versioning](https://semver.org/).
 - `--instancing auto|on|off`: trees and props as `EXT_mesh_gpu_instancing` instances (ADR 0013);
   rural levels about 3x smaller, faster export, less memory. The Godot plugin imports them as
   MultiMeshes.
+- Mapterhorn elevation as the default (`--elevation mapterhorn|copernicus`, ADR 0014): 1 m
+  national terrain models in Slovakia, Austria, Germany, Switzerland, Poland and more, credits per
+  area; Copernicus GLO-30 as fallback.
+- Forest canopy removed from GLO-30 surface models.
 
 ### Changed
 - Realism pass 1 (ADR 0012): PBR facade, roof and road textures with normal and roughness maps,

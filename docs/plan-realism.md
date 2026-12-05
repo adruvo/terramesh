@@ -18,12 +18,13 @@ Goal: levels that look like the real place from street level and from the air, w
 - Done when: rural GLB at least 3x smaller, export not slower, peak memory at or below 1.0, the Godot plugin and Blender show the same trees as before, validator 0 errors.
 - Result: rural GLB 191 -> 62 MB (3.1x), export 0.62 -> 0.35 s, peak memory 727 -> 293 MB instanced and 544 MB merged (1.0: 538 MB); Godot plugin builds MultiMeshes (CI), Blender imports the instances, validator 0 errors. Screenshots `docs/screenshots/m11-*`.
 
-## M12 - Elevation from the best source
+## M12 - Elevation from the best source - done 2026-12-05 (ADR 0014)
 
 - Mapterhorn as the default elevation provider (Terrarium WebP tiles, anonymous), credits built per level from its `attribution.json`; GLO-30 and local GeoTIFF stay; AWS Terrarium as fallback.
 - Copernicus range reads instead of whole 43 MB tiles; outlier removal.
 - Canopy removal on 30 m data: lower the surface under forests (OSM woods and land cover) by the canopy height.
 - Done when: the old-town and rural fixtures use 1 m SK data, a German and a Swiss bbox work, first run on a new area is not slower than 1.0, no forest humps on GLO-30 areas.
+- Result: Mapterhorn is the default with per-area credits from its coverage index; old town at zoom 16 (0.8 m), Zurich and Munich work; first run on a new area downloads about 1-5 MB of tiles instead of a 43 MB Copernicus tile; canopy removal cuts the forest bias on GLO-30 from +12.4 m to +2.8 m. Range reads and outlier removal were dropped with reasons in ADR 0014. Screenshots `docs/screenshots/m12-*`.
 
 ## M13 - Land cover, ground and forests
 

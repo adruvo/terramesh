@@ -47,35 +47,39 @@ impl GeoRaster {
     /// narrower than about two pixels, such as buildings in a surface model,
     /// while keeping hills and valleys.
     pub fn open3(&mut self) {
-        let (w, h) = (self.width, self.height);
-        let pass = |src: &[f32], take_min: bool| -> Vec<f32> {
-            let mut out = vec![0.0f32; src.len()];
-            for r in 0..h {
-                for c in 0..w {
-                    let mut acc = src[r * w + c];
-                    for rr in r.saturating_sub(1)..=(r + 1).min(h - 1) {
-                        for cc in c.saturating_sub(1)..=(c + 1).min(w - 1) {
-                            let v = src[rr * w + cc];
-                            if v.is_nan() {
-                                continue;
-                            }
-                            acc = if acc.is_nan() {
-                                v
-                            } else if take_min {
-                                acc.min(v)
-                            } else {
-                                acc.max(v)
-                            };
-                        }
-                    }
-                    out[r * w + c] = acc;
-                }
-            }
-            out
-        };
-        let eroded = pass(&self.data, true);
-        self.data = pass(&eroded, false);
+        open3_grid(self.width, self.height, &mut self.data);
     }
+}
+
+/// Morphological opening of a `w` x `h` grid (3x3 minimum, then 3x3 maximum), NaN ignored.
+pub fn open3_grid(w: usize, h: usize, data: &mut Vec<f32>) {
+    let pass = |src: &[f32], take_min: bool| -> Vec<f32> {
+        let mut out = vec![0.0f32; src.len()];
+        for r in 0..h {
+            for c in 0..w {
+                let mut acc = src[r * w + c];
+                for rr in r.saturating_sub(1)..=(r + 1).min(h - 1) {
+                    for cc in c.saturating_sub(1)..=(c + 1).min(w - 1) {
+                        let v = src[rr * w + cc];
+                        if v.is_nan() {
+                            continue;
+                        }
+                        acc = if acc.is_nan() {
+                            v
+                        } else if take_min {
+                            acc.min(v)
+                        } else {
+                            acc.max(v)
+                        };
+                    }
+                }
+                out[r * w + c] = acc;
+            }
+        }
+        out
+    };
+    let eroded = pass(data, true);
+    *data = pass(&eroded, false);
 }
 
 fn tiff_err(e: tiff::TiffError) -> ElevationError {

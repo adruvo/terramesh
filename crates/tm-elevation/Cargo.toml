@@ -1,6 +1,6 @@
 [package]
 name = "tm-elevation"
-description = "Terramesh: elevation sources (Copernicus GLO-30, local GeoTIFF) and resampling"
+description = "Terramesh: elevation sources (Mapterhorn, Copernicus GLO-30, local GeoTIFF) and resampling"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,10 @@ authors.workspace = true
 tm-core.workspace = true
 tm-cache.workspace = true
 tiff.workspace = true
+flate2.workspace = true
+image-webp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 rayon.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

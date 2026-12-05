@@ -344,6 +344,86 @@ pub fn rock_on_slopes(g: &mut GroundGrid, hf: &tm_core::Heightfield, max_deg: f6
     });
 }
 
+/// Lower a surface model (GLO-30) to the ground under forests: inside OSM
+/// forest the radar sees the canopy, so heights drop by `depth_m`, ramped in
+/// over `ramp_m` from the forest edge (the 30 m data blurs the edge itself).
+/// Without it forests stand on humps and roads cut trenches through them (ADR 0014).
+pub fn remove_canopy(hf: &mut tm_core::Heightfield, g: &GroundGrid, depth_m: f32, ramp_m: f64) {
+    let (nx, ny) = (hf.nx, hf.ny);
+    let spec = g.spec;
+    // Distance (in samples, chamfer 3-4 / 3) from each forest sample to the nearest non-forest one.
+    let inf = u32::MAX / 2;
+    let mut d: Vec<u32> = (0..nx * ny)
+        .into_par_iter()
+        .map(|i| {
+            let p = hf.pos(i % nx, i / nx);
+            let ix = ((p.x - spec.origin.x) / spec.spacing).floor();
+            let iy = ((p.y - spec.origin.y) / spec.spacing).floor();
+            let forest = ix >= 0.0
+                && iy >= 0.0
+                && (ix as usize) < spec.nx
+                && (iy as usize) < spec.ny
+                && g.get(ix as usize, iy as usize) == Ground::Forest;
+            if forest { inf } else { 0 }
+        })
+        .collect();
+    if d.iter().all(|&v| v == 0) {
+        return;
+    }
+    for iy in 0..ny {
+        for ix in 0..nx {
+            let i = iy * nx + ix;
+            if d[i] == 0 {
+                continue;
+            }
+            let mut v = d[i];
+            if ix > 0 {
+                v = v.min(d[i - 1] + 3);
+            }
+            if iy > 0 {
+                v = v.min(d[i - nx] + 3);
+                if ix > 0 {
+                    v = v.min(d[i - nx - 1] + 4);
+                }
+                if ix + 1 < nx {
+                    v = v.min(d[i - nx + 1] + 4);
+                }
+            }
+            d[i] = v;
+        }
+    }
+    for iy in (0..ny).rev() {
+        for ix in (0..nx).rev() {
+            let i = iy * nx + ix;
+            if d[i] == 0 {
+                continue;
+            }
+            let mut v = d[i];
+            if ix + 1 < nx {
+                v = v.min(d[i + 1] + 3);
+            }
+            if iy + 1 < ny {
+                v = v.min(d[i + nx] + 3);
+                if ix + 1 < nx {
+                    v = v.min(d[i + nx + 1] + 4);
+                }
+                if ix > 0 {
+                    v = v.min(d[i + nx - 1] + 4);
+                }
+            }
+            d[i] = v;
+        }
+    }
+    let step = hf.spacing / 3.0;
+    hf.data.par_iter_mut().zip(d.par_iter()).for_each(|(h, &k)| {
+        if k > 0 && k < inf {
+            let t = ((f64::from(k) * step) / ramp_m).min(1.0) as f32;
+            // Smoothstep: no kink where the ramp starts or ends.
+            *h -= depth_m * t * t * (3.0 - 2.0 * t);
+        }
+    });
+}
+
 /// Splat weights as two RGBA images of `size x size` covering `extent_m` from
 /// the grid's south-west corner, row 0 = north.
 /// Image 0: grass and meadow, forest, rock, paved (urban, industrial,
@@ -398,6 +478,30 @@ pub fn splatmaps(g: &GroundGrid, size: usize, extent_m: f64) -> [Vec<u8>; 2] {
 mod tests {
     use super::*;
     use geo::polygon;
+
+    #[test]
+    fn canopy_is_removed_inside_forest_only() {
+        // 100 x 100 m of forest in a 200 x 200 m grid, flat 10 m surface.
+        let spec = Spec {
+            origin: Local::new(0.0, 0.0),
+            spacing: 1.0,
+            nx: 200,
+            ny: 200,
+        };
+        let mut data = vec![Ground::Grass; 200 * 200];
+        for y in 50..150 {
+            for x in 50..150 {
+                data[y * 200 + x] = Ground::Forest;
+            }
+        }
+        let g = GroundGrid { spec, data };
+        let mut hf = tm_core::Heightfield::new(Local::new(0.0, 0.0), 2.0, 101, 101, 10.0);
+        remove_canopy(&mut hf, &g, 16.0, 45.0);
+        assert_eq!(hf.get(10, 10), 10.0); // grass
+        assert!((hf.get(50, 50) - -6.0).abs() < 1e-3); // forest centre, full depth
+        let edge = hf.get(26, 50); // 2 m inside the forest
+        assert!(edge < 10.0 && edge > 9.0, "{edge}");
+    }
 
     #[test]
     fn fills_polygon_with_hole() {

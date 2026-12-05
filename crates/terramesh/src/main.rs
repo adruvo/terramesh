@@ -96,9 +96,13 @@ struct GenerateArgs {
     /// Mesh quality: fast, normal, high.
     #[arg(long, default_value = "normal")]
     quality: Quality,
-    /// Local elevation GeoTIFF(s) in lon/lat. Without it Copernicus GLO-30 is downloaded.
+    /// Local elevation GeoTIFF(s) in lon/lat; overrides --elevation.
     #[arg(long)]
     dem: Vec<PathBuf>,
+    /// Elevation source: mapterhorn (national terrain models where published,
+    /// Copernicus GLO-30 elsewhere) or copernicus (GLO-30 only).
+    #[arg(long, default_value = "mapterhorn")]
+    elevation: ElevationSource,
     /// Seed for random choices.
     #[arg(long, default_value_t = 0)]
     seed: u64,
@@ -123,6 +127,12 @@ struct GenerateArgs {
     /// godot (the Godot plugin turns it on and builds MultiMeshes) and unreal.
     #[arg(long, default_value = "auto")]
     instancing: Instancing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum ElevationSource {
+    Mapterhorn,
+    Copernicus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -572,7 +582,10 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     let mut tile_files: Vec<serde_json::Value> = Vec::new();
     let generator = format!("terramesh {}", env!("CARGO_PKG_VERSION"));
     let elevation = if args.dem.is_empty() {
-        tm_elevation::Source::Copernicus
+        match args.elevation {
+            ElevationSource::Mapterhorn => tm_elevation::Source::Mapterhorn,
+            ElevationSource::Copernicus => tm_elevation::Source::Copernicus,
+        }
     } else {
         tm_elevation::Source::Local(args.dem.clone())
     };
@@ -621,7 +634,9 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     if loaded.filled > 0 {
                         tracing::info!(samples = loaded.filled, "filled elevation gaps");
                     }
-                    credits.add(loaded.source);
+                    for s in loaded.sources {
+                        credits.add(s);
+                    }
                     let px = (grid.size / GROUND_TEXEL_M).round() as usize;
                     let spec = ground::Spec {
                         origin,
@@ -633,6 +648,11 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     let mut g = ground::classify(m, spec);
                     tracing::debug!(ms = t0.elapsed().as_millis() as u64, "classify");
                     let mut h = loaded.heightfield;
+                    if loaded.surface_model {
+                        // GLO-30 sees the canopy: 16 m measured against 1 m LiDAR on the rural fixture (ADR 0014).
+                        ground::remove_canopy(&mut h, &g, 16.0, 45.0);
+                        tracing::debug!(ms = t0.elapsed().as_millis() as u64, "canopy removed");
+                    }
                     // Water levels and road profiles from the original terrain.
                     let water = settings.water.then(|| {
                         let wp = tm_geom::water::waterway_profiles(&m.lines, &h);
