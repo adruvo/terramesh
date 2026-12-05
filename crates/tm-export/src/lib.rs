@@ -5,5 +5,6 @@
 //! the subset we write is small (ADR 0003).
 
 pub mod glb;
+pub mod textures;
 
 pub use glb::{GlbBuilder, MaterialDesc};

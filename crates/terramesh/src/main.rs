@@ -200,6 +200,55 @@ fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
     Ok(())
 }
 
+/// Building materials created on first use, sharing the procedural textures.
+#[derive(Default)]
+struct Materials {
+    textures: std::collections::BTreeMap<u8, usize>,
+    materials: std::collections::BTreeMap<tm_geom::building::MatKey, usize>,
+}
+
+impl Materials {
+    fn get(&mut self, glb: &mut tm_export::GlbBuilder, key: tm_geom::building::MatKey) -> usize {
+        use tm_export::textures as tx;
+        use tm_geom::building::{FacadeStyle, MatKey, RoofStyle};
+        if let Some(m) = self.materials.get(&key) {
+            return *m;
+        }
+        type Make = fn() -> Vec<u8>;
+        let (slot, name, colour, make): (u8, &str, [u8; 3], Make) = match key {
+            MatKey::Facade(FacadeStyle::Residential, c) => {
+                (0, "facade_residential", c, tx::facade_residential)
+            }
+            MatKey::Facade(FacadeStyle::Commercial, c) => (1, "facade_commercial", c, tx::facade_commercial),
+            MatKey::Facade(FacadeStyle::Industrial, c) => (2, "facade_industrial", c, tx::facade_industrial),
+            MatKey::Facade(FacadeStyle::Stone, c) => (3, "facade_stone", c, tx::facade_stone),
+            MatKey::Roof(RoofStyle::Tiles, c) => (4, "roof_tiles", c, tx::roof_tiles),
+            MatKey::Roof(RoofStyle::Flat, c) => (5, "roof_flat", c, tx::roof_flat),
+        };
+        let tex = *self
+            .textures
+            .entry(slot)
+            .or_insert_with(|| glb.add_texture_rgb_repeat(name, &make(), tx::SIZE as u32, tx::SIZE as u32));
+        let lin = colour.map(|v| {
+            let c = v as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        let mut desc = tm_export::MaterialDesc::matte(
+            &format!("{name}_{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2]),
+            [lin[0], lin[1], lin[2], 1.0],
+        );
+        desc.roughness = 0.9;
+        desc.texture = Some(tex);
+        let id = glb.add_material(&desc);
+        self.materials.insert(key, id);
+        id
+    }
+}
+
 /// Ground texture resolution in metres per pixel.
 const GROUND_TEXEL_M: f64 = 1.0;
 
@@ -248,6 +297,10 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     let mut meshes: Vec<Mesh> = Vec::new();
     let mut textures: Vec<Vec<u8>> = Vec::new();
     let mut tex_px = 0u32;
+    let mut building_parts: std::collections::BTreeMap<
+        tm_core::ChunkId,
+        Vec<(tm_geom::building::MatKey, Mesh)>,
+    > = Default::default();
     let elevation = if args.dem.is_empty() {
         tm_elevation::Source::Copernicus
     } else {
@@ -318,9 +371,14 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         .collect();
                     tex_px = px as u32;
                     (meshes, textures) = built.into_iter().unzip();
+                    if settings.buildings {
+                        let m = map.as_ref().expect("map built");
+                        building_parts = tm_geom::building::per_chunk(&m.buildings, h, &grid, &chunk_ids);
+                    }
                 }
                 Stage::Export => {
                     let mut glb = GlbBuilder::new();
+                    let mut mats = Materials::default();
                     let root = glb.add_node("terramesh_level", None, [0.0; 3], None);
                     let mut chunks_json = Vec::new();
                     for ((id, mesh), tex) in chunk_ids.iter().zip(&meshes).zip(&textures) {
@@ -333,10 +391,19 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         let mat = glb.add_material(&mat);
                         let m = glb.add_mesh(&format!("{name}_terrain"), mesh, mat);
                         glb.add_node("terrain", m, [0.0; 3], Some(node));
+                        let mut building_tris = 0;
+                        if let Some(parts) = building_parts.get(id) {
+                            let list: Vec<(&Mesh, usize)> =
+                                parts.iter().map(|(k, m)| (m, mats.get(&mut glb, *k))).collect();
+                            building_tris = parts.iter().map(|(_, m)| m.triangle_count()).sum::<usize>();
+                            let bm = glb.add_mesh_multi(&format!("{name}_buildings"), &list);
+                            glb.add_node("buildings", bm, [0.0; 3], Some(node));
+                        }
                         chunks_json.push(serde_json::json!({
                             "id": [id.x, id.y],
                             "origin": [o.x, o.y],
                             "terrain_triangles": mesh.triangle_count(),
+                            "building_triangles": building_tris,
                         }));
                     }
                     let generator = format!("terramesh {}", env!("CARGO_PKG_VERSION"));
@@ -368,7 +435,17 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
         println!("{}", m.summary());
     }
     let tris: usize = meshes.iter().map(Mesh::triangle_count).sum();
-    println!("{} chunks, {} terrain triangles", chunk_ids.len(), tris);
+    let btris: usize = building_parts
+        .values()
+        .flatten()
+        .map(|(_, m)| m.triangle_count())
+        .sum();
+    println!(
+        "{} chunks, {} terrain triangles, {} building triangles",
+        chunk_ids.len(),
+        tris,
+        btris
+    );
     if args.benchmark {
         eprint!("{}", timings.table());
     }

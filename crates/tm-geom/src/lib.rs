@@ -4,6 +4,7 @@
 //! - [`rtin`]: terrain meshing per chunk (right-triangulated irregular network).
 //! - [`ground`]: ground classes rasterised from map areas, used for colours.
 
+pub mod building;
 pub mod ground;
 pub mod mesh;
 pub mod rtin;

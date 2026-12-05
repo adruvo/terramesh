@@ -71,8 +71,12 @@ parking = 9.0
 # and the footprint is small; everything else gets a flat roof.
 pitched_types = ["house", "detached", "semidetached_house", "terrace", "bungalow", "farm",
   "farm_auxiliary", "barn", "stable", "cabin", "hut", "shed", "church", "chapel", "garage",
-  "yes", "residential"]
+  "yes", "residential", "apartments", "public", "civic", "government", "school", "hotel",
+  "commercial", "retail", "office", "dormitory", "kindergarten", "college"]
 pitched_max_area = 300.0  # square metres
+pitched_max_short_side = 18.0     # metres; wider blocks keep flat roofs
+pitched_min_rectangularity = 0.85 # footprint area / rotated bounding box area
+pitched_max_levels = 6.0
 pitched_shape = "gabled"
 roof_level_height = 2.5   # metres per roof:levels
 default_pitched_height = 3.5

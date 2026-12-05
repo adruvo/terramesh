@@ -1,0 +1,599 @@
+//! Building meshes: walls standing on the terrain and roofs.
+//!
+//! Roofs are a height function over the footprint's minimum rotated
+//! rectangle. Each shape has a few planar faces (regions); every region is
+//! clipped with the footprint and triangulated, so roofs also work on
+//! L-shaped or irregular footprints. Wall tops follow the same function, so
+//! gable ends close by themselves. See ADR 0004.
+
+use geo::{BooleanOps, Coord, LineString, MinimumRotatedRect, MultiPolygon, Polygon, TriangulateEarcut};
+use tm_core::{Heightfield, Local};
+use tm_mapdata::{Building, Mass, RoofShape};
+
+use crate::mesh::Mesh;
+
+/// Width of one window bay and height of one storey in the facade texture.
+pub const BAY_M: f64 = 3.2;
+pub const STOREY_M: f64 = 3.0;
+/// Size of one roof texture tile in metres.
+pub const ROOF_TILE_M: f64 = 4.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum FacadeStyle {
+    Residential,
+    Commercial,
+    Industrial,
+    Stone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RoofStyle {
+    Flat,
+    Tiles,
+}
+
+/// Material of a mesh part: style plus an sRGB tint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum MatKey {
+    Facade(FacadeStyle, [u8; 3]),
+    Roof(RoofStyle, [u8; 3]),
+}
+
+/// Parse an OSM colour (`#rrggbb`, `#rgb` or a common name).
+pub fn parse_colour(v: &str) -> Option<[u8; 3]> {
+    let s = v.trim().to_ascii_lowercase();
+    if let Some(h) = s.strip_prefix('#') {
+        let hex = |x: &str| u8::from_str_radix(x, 16).ok();
+        return match h.len() {
+            6 => Some([hex(&h[0..2])?, hex(&h[2..4])?, hex(&h[4..6])?]),
+            3 => {
+                let d = |i: usize| hex(&h[i..i + 1]).map(|x| x * 17);
+                Some([d(0)?, d(1)?, d(2)?])
+            }
+            _ => None,
+        };
+    }
+    Some(match s.as_str() {
+        "white" => [240, 238, 232],
+        "black" => [40, 40, 40],
+        "grey" | "gray" => [150, 150, 148],
+        "lightgrey" | "lightgray" | "silver" => [196, 196, 192],
+        "darkgrey" | "darkgray" => [100, 100, 100],
+        "red" => [170, 60, 50],
+        "darkred" | "maroon" => [120, 40, 35],
+        "brown" => [125, 85, 60],
+        "orange" => [215, 140, 70],
+        "yellow" => [225, 205, 110],
+        "beige" => [225, 210, 175],
+        "cream" | "ivory" => [238, 230, 205],
+        "tan" => [205, 180, 140],
+        "green" => [100, 140, 90],
+        "darkgreen" => [60, 95, 60],
+        "blue" => [90, 120, 170],
+        "lightblue" => [160, 190, 215],
+        "pink" => [225, 170, 170],
+        "salmon" => [225, 150, 125],
+        "terracotta" => [170, 85, 60],
+        _ => return None,
+    })
+}
+
+const PLASTER: [[u8; 3]; 8] = [
+    [232, 224, 208],
+    [225, 215, 190],
+    [240, 236, 226],
+    [214, 196, 170],
+    [205, 198, 186],
+    [230, 210, 180],
+    [212, 216, 214],
+    [236, 220, 196],
+];
+const ROOF_TILES: [[u8; 3]; 4] = [[156, 76, 56], [128, 62, 48], [88, 86, 88], [112, 82, 64]];
+
+fn hash(id: i64) -> u64 {
+    let mut h = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h ^= h >> 31;
+    h.wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 17
+}
+
+/// Snap a colour to 5 bits per channel so similar colours share a material.
+fn quantise(c: [u8; 3]) -> [u8; 3] {
+    c.map(|v| (v & 0xF8) | 4)
+}
+
+fn facade_style(kind: &str, material: Option<&str>) -> FacadeStyle {
+    if matches!(
+        material,
+        Some("stone") | Some("brick") | Some("sandstone") | Some("limestone")
+    ) {
+        return FacadeStyle::Stone;
+    }
+    match kind {
+        "commercial" | "office" | "retail" | "hotel" | "hospital" | "university" | "train_station" => {
+            FacadeStyle::Commercial
+        }
+        "industrial" | "warehouse" | "manufacture" | "hangar" | "garage" | "garages" | "shed" | "hut"
+        | "barn" | "stable" | "farm_auxiliary" | "service" | "transformer_tower" | "carport" | "kiosk"
+        | "roof" | "greenhouse" | "storage_tank" | "parking" => FacadeStyle::Industrial,
+        "church" | "chapel" | "cathedral" | "castle" | "temple" | "mosque" | "synagogue" | "ruins" => {
+            FacadeStyle::Stone
+        }
+        _ => FacadeStyle::Residential,
+    }
+}
+
+/// Roof height above the wall top at a point, for a given roof frame.
+struct RoofFrame {
+    shape: RoofShape,
+    height: f64,
+    centre: Local,
+    /// Unit vector along the ridge, and across it.
+    u: (f64, f64),
+    v: (f64, f64),
+    /// Half lengths along `u` and `v`.
+    hl: f64,
+    hw: f64,
+}
+
+impl RoofFrame {
+    fn st(&self, x: f64, y: f64) -> (f64, f64) {
+        let (dx, dy) = (x - self.centre.x, y - self.centre.y);
+        (dx * self.u.0 + dy * self.u.1, dx * self.v.0 + dy * self.v.1)
+    }
+
+    fn world(&self, s: f64, t: f64) -> Coord<f64> {
+        Coord {
+            x: self.centre.x + s * self.u.0 + t * self.v.0,
+            y: self.centre.y + s * self.u.1 + t * self.v.1,
+        }
+    }
+
+    fn h(&self, x: f64, y: f64) -> f64 {
+        let (s, t) = self.st(x, y);
+        let (hl, hw, h) = (self.hl, self.hw, self.height);
+        let v = match self.shape {
+            RoofShape::Flat => 0.0,
+            RoofShape::Skillion => h * (0.5 - t / (2.0 * hw)),
+            RoofShape::Gabled => h * (1.0 - t.abs() / hw),
+            RoofShape::Hipped if hl > hw => h * (1.0 - t.abs() / hw).min((hl - s.abs()) / hw),
+            _ => h * (1.0 - s.abs() / hl).min(1.0 - t.abs() / hw),
+        };
+        v.clamp(0.0, h)
+    }
+
+    /// Planar regions of the roof in world coordinates (slightly enlarged).
+    fn regions(&self) -> Vec<Polygon<f64>> {
+        let (l, w) = (self.hl * 1.002 + 0.01, self.hw * 1.002 + 0.01);
+        let poly = |pts: &[(f64, f64)]| {
+            let mut c: Vec<Coord<f64>> = pts.iter().map(|&(s, t)| self.world(s, t)).collect();
+            c.push(c[0]);
+            Polygon::new(LineString::new(c), vec![])
+        };
+        match self.shape {
+            RoofShape::Flat | RoofShape::Skillion => vec![poly(&[(-l, -w), (l, -w), (l, w), (-l, w)])],
+            RoofShape::Gabled => vec![
+                poly(&[(-l, 0.0), (l, 0.0), (l, w), (-l, w)]),
+                poly(&[(-l, -w), (l, -w), (l, 0.0), (-l, 0.0)]),
+            ],
+            RoofShape::Hipped if self.hl > self.hw => {
+                let r = l - w;
+                vec![
+                    poly(&[(-r, 0.0), (r, 0.0), (l, w), (-l, w)]),
+                    poly(&[(-l, -w), (l, -w), (r, 0.0), (-r, 0.0)]),
+                    poly(&[(r, 0.0), (l, -w), (l, w)]),
+                    poly(&[(-r, 0.0), (-l, w), (-l, -w)]),
+                ]
+            }
+            _ => vec![
+                poly(&[(0.0, 0.0), (l, -w), (l, w)]),
+                poly(&[(0.0, 0.0), (l, w), (-l, w)]),
+                poly(&[(0.0, 0.0), (-l, w), (-l, -w)]),
+                poly(&[(0.0, 0.0), (-l, -w), (l, -w)]),
+            ],
+        }
+    }
+}
+
+fn roof_frame(m: &Mass) -> RoofFrame {
+    // Shapes we draw: flat, skillion, gabled, hipped, pyramidal. Others map to the closest.
+    let shape = match m.roof.shape {
+        RoofShape::Flat => RoofShape::Flat,
+        RoofShape::Skillion => RoofShape::Skillion,
+        RoofShape::Gabled | RoofShape::Gambrel | RoofShape::Saltbox | RoofShape::Round => RoofShape::Gabled,
+        RoofShape::Hipped | RoofShape::HalfHipped | RoofShape::Mansard => RoofShape::Hipped,
+        RoofShape::Pyramidal | RoofShape::Dome | RoofShape::Onion => RoofShape::Pyramidal,
+    };
+    let fallback = RoofFrame {
+        shape: RoofShape::Flat,
+        height: 0.0,
+        centre: Local::new(0.0, 0.0),
+        u: (1.0, 0.0),
+        v: (0.0, 1.0),
+        hl: 1.0,
+        hw: 1.0,
+    };
+    if shape == RoofShape::Flat || m.roof.height <= 0.0 {
+        return fallback;
+    }
+    let Some(rect) = m.footprint.exterior().minimum_rotated_rect() else {
+        return fallback;
+    };
+    let c = &rect.exterior().0;
+    if c.len() < 4 {
+        return fallback;
+    }
+    let e1 = (c[1].x - c[0].x, c[1].y - c[0].y);
+    let e2 = (c[2].x - c[1].x, c[2].y - c[1].y);
+    let (l1, l2) = (e1.0.hypot(e1.1), e2.0.hypot(e2.1));
+    if l1 < 0.5 || l2 < 0.5 {
+        return fallback;
+    }
+    let centre = Local::new((c[0].x + c[2].x) / 2.0, (c[0].y + c[2].y) / 2.0);
+    // Ridge along the long side, unless roof:orientation=across.
+    let (mut long, mut short, mut hl, mut hw) =
+        ((e1.0 / l1, e1.1 / l1), (e2.0 / l2, e2.1 / l2), l1 / 2.0, l2 / 2.0);
+    if l2 > l1 {
+        std::mem::swap(&mut long, &mut short);
+        std::mem::swap(&mut hl, &mut hw);
+    }
+    if m.roof.across == Some(true) {
+        std::mem::swap(&mut long, &mut short);
+        std::mem::swap(&mut hl, &mut hw);
+    }
+    let mut frame = RoofFrame {
+        shape,
+        height: m.roof.height,
+        centre,
+        u: long,
+        v: short,
+        hl,
+        hw,
+    };
+    if shape == RoofShape::Skillion
+        && let Some(dir) = m.roof.direction
+    {
+        // The roof faces `dir` (downhill), so the high side is opposite.
+        let a = dir.to_radians();
+        let down = (a.sin(), a.cos());
+        let (d1, d2) = (
+            down.0 * long.0 + down.1 * long.1,
+            down.0 * short.0 + down.1 * short.1,
+        );
+        if d1.abs() > d2.abs() {
+            frame.u = short;
+            frame.v = if d1 > 0.0 { long } else { (-long.0, -long.1) };
+            frame.hl = hw;
+            frame.hw = hl;
+        } else {
+            frame.v = if d2 > 0.0 { short } else { (-short.0, -short.1) };
+        }
+    }
+    frame
+}
+
+#[inline]
+fn gl(x: f64, y: f64, h: f64, o: Local) -> [f32; 3] {
+    [(x - o.x) as f32, h as f32, -(y - o.y) as f32]
+}
+
+/// Intersection parameter of segment a-b with segment c-d, if any.
+fn seg_hit(a: Coord<f64>, b: Coord<f64>, c: Coord<f64>, d: Coord<f64>) -> Option<f64> {
+    let r = (b.x - a.x, b.y - a.y);
+    let s = (d.x - c.x, d.y - c.y);
+    let den = r.0 * s.1 - r.1 * s.0;
+    if den.abs() < 1e-12 {
+        return None;
+    }
+    let q = (c.x - a.x, c.y - a.y);
+    let t = (q.0 * s.1 - q.1 * s.0) / den;
+    let u = (q.0 * r.1 - q.1 * r.0) / den;
+    (t > 1e-6 && t < 1.0 - 1e-6 && (-1e-9..=1.0 + 1e-9).contains(&u)).then_some(t)
+}
+
+/// Meshes of one building, keyed by material, relative to `origin`.
+pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(MatKey, Mesh)> {
+    let mut out: Vec<(MatKey, Mesh)> = Vec::new();
+    let mut put = |k: MatKey, m: Mesh| {
+        if m.is_empty() {
+            return;
+        }
+        match out.iter_mut().find(|(key, _)| *key == k) {
+            Some((_, e)) => e.append(&m),
+            None => out.push((k, m)),
+        }
+    };
+    // One ground reference per building, so parts line up: the lowest
+    // terrain along the outline, sampled at least every 2 m.
+    let mut ground = f64::MAX;
+    for w in b.outline.exterior().0.windows(2) {
+        let (a, c) = (w[0], w[1]);
+        let steps = ((c.x - a.x).hypot(c.y - a.y) / 2.0).ceil().max(1.0) as usize;
+        for i in 0..steps {
+            let t = i as f64 / steps as f64;
+            let h = hf.sample(Local::new(a.x + (c.x - a.x) * t, a.y + (c.y - a.y) * t)) as f64;
+            ground = ground.min(h);
+        }
+    }
+    if !ground.is_finite() {
+        return out;
+    }
+    let seed = hash(b.osm_id);
+    for m in &b.masses {
+        let (walls, roof) = mass_meshes(m, ground, origin);
+        let style = facade_style(&b.kind, m.material.as_deref());
+        let wall_colour = m.colour.as_deref().and_then(parse_colour).unwrap_or(match style {
+            FacadeStyle::Industrial => [196, 194, 188],
+            FacadeStyle::Stone => [206, 196, 176],
+            _ => PLASTER[(seed % PLASTER.len() as u64) as usize],
+        });
+        let roof_style = if m.roof.shape == RoofShape::Flat {
+            RoofStyle::Flat
+        } else {
+            RoofStyle::Tiles
+        };
+        let roof_colour = m
+            .roof
+            .colour
+            .as_deref()
+            .and_then(parse_colour)
+            .unwrap_or(match roof_style {
+                RoofStyle::Flat => [136, 134, 130],
+                RoofStyle::Tiles => ROOF_TILES[((seed >> 8) % ROOF_TILES.len() as u64) as usize],
+            });
+        put(MatKey::Facade(style, quantise(wall_colour)), walls);
+        put(MatKey::Roof(roof_style, quantise(roof_colour)), roof);
+    }
+    out
+}
+
+/// Walls and roof of one mass. `ground` is the lowest terrain height under
+/// the building outline.
+pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
+    let frame = roof_frame(m);
+    let bottom = if m.base > 0.0 {
+        ground + m.base
+    } else {
+        ground - 0.3
+    };
+    let v0 = ground + m.base;
+    let top = ground + m.wall_top;
+    let storeys = ((m.wall_top - m.base) / STOREY_M).round().max(1.0);
+    let storey = (m.wall_top - m.base) / storeys;
+    let regions = frame.regions();
+    let breaks: Vec<(Coord<f64>, Coord<f64>)> = if frame.shape == RoofShape::Flat {
+        Vec::new()
+    } else {
+        regions
+            .iter()
+            .flat_map(|r| r.exterior().lines().map(|l| (l.start, l.end)))
+            .collect()
+    };
+
+    let mut walls = Mesh::default();
+    let rings = std::iter::once(m.footprint.exterior()).chain(m.footprint.interiors());
+    for ring in rings {
+        for w in ring.0.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let len = (b.x - a.x).hypot(b.y - a.y);
+            if len < 0.05 {
+                continue;
+            }
+            // Outward normal for counter-clockwise exteriors and clockwise holes.
+            let n2 = ((b.y - a.y) / len, -(b.x - a.x) / len);
+            let outward = [n2.0 as f32, 0.0, -n2.1 as f32];
+            let mut ts = vec![0.0, 1.0];
+            for (c, d) in &breaks {
+                if let Some(t) = seg_hit(a, b, *c, *d) {
+                    ts.push(t);
+                }
+            }
+            ts.sort_by(f64::total_cmp);
+            ts.dedup_by(|x, y| (*x - *y).abs() < 1e-6);
+            let bays = (len / BAY_M).round().max(1.0);
+            for pair in ts.windows(2) {
+                let p = |t: f64| Coord {
+                    x: a.x + (b.x - a.x) * t,
+                    y: a.y + (b.y - a.y) * t,
+                };
+                let (p0, p1) = (p(pair[0]), p(pair[1]));
+                let (h0, h1) = (top + frame.h(p0.x, p0.y), top + frame.h(p1.x, p1.y));
+                let (u0, u1) = ((pair[0] * bays) as f32, (pair[1] * bays) as f32);
+                let v = |h: f64| (-(h - v0) / storey) as f32;
+                let q = [
+                    gl(p0.x, p0.y, bottom, origin),
+                    gl(p1.x, p1.y, bottom, origin),
+                    gl(p1.x, p1.y, h1, origin),
+                    gl(p0.x, p0.y, h0, origin),
+                ];
+                let uv = [[u0, v(bottom)], [u1, v(bottom)], [u1, v(h1)], [u0, v(h0)]];
+                walls.push_tri([q[0], q[1], q[2]], [uv[0], uv[1], uv[2]], outward);
+                walls.push_tri([q[0], q[2], q[3]], [uv[0], uv[2], uv[3]], outward);
+            }
+        }
+    }
+
+    let mut roof = Mesh::default();
+    let fp = MultiPolygon::new(vec![m.footprint.clone()]);
+    let pieces: Vec<Polygon<f64>> = if frame.shape == RoofShape::Flat {
+        vec![m.footprint.clone()]
+    } else {
+        regions
+            .iter()
+            .flat_map(|r| fp.intersection(&MultiPolygon::new(vec![r.clone()])).0)
+            .collect()
+    };
+    for piece in pieces {
+        let tri = piece.earcut_triangulation();
+        for t in tri.triangle_indices.chunks(3) {
+            let p = |i: usize| {
+                let [x, y] = tri.vertices[t[i]];
+                (
+                    gl(x, y, top + frame.h(x, y), origin),
+                    [(x / ROOF_TILE_M) as f32, (-y / ROOF_TILE_M) as f32],
+                )
+            };
+            let (a, b, c) = (p(0), p(1), p(2));
+            roof.push_tri([a.0, b.0, c.0], [a.1, b.1, c.1], [0.0, 1.0, 0.0]);
+        }
+    }
+    (walls, roof)
+}
+
+/// Building meshes for all buildings, grouped per chunk and material and
+/// positioned relative to their chunk. A building belongs to the chunk of an
+/// interior point of its outline; buildings outside `chunks` are skipped.
+pub fn per_chunk(
+    buildings: &[Building],
+    hf: &Heightfield,
+    grid: &tm_core::ChunkGrid,
+    chunks: &[tm_core::ChunkId],
+) -> std::collections::BTreeMap<tm_core::ChunkId, Vec<(MatKey, Mesh)>> {
+    use geo::InteriorPoint;
+    use rayon::prelude::*;
+    let wanted: std::collections::BTreeSet<_> = chunks.iter().copied().collect();
+    let built: Vec<(tm_core::ChunkId, Vec<(MatKey, Mesh)>)> = buildings
+        .par_iter()
+        .filter_map(|b| {
+            let p = b.outline.interior_point()?;
+            let id = grid.chunk_of(Local::new(p.x(), p.y()));
+            wanted
+                .contains(&id)
+                .then(|| (id, building_meshes(b, hf, grid.origin(id))))
+        })
+        .collect();
+    let mut out: std::collections::BTreeMap<tm_core::ChunkId, Vec<(MatKey, Mesh)>> = Default::default();
+    for (id, parts) in built {
+        let list = out.entry(id).or_default();
+        for (k, m) in parts {
+            match list.iter_mut().find(|(key, _)| *key == k) {
+                Some((_, e)) => e.append(&m),
+                None => list.push((k, m)),
+            }
+        }
+    }
+    for list in out.values_mut() {
+        list.sort_by_key(|(k, _)| *k);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geo::polygon;
+    use tm_mapdata::Roof;
+
+    fn mass(shape: RoofShape, roof_h: f64) -> Mass {
+        Mass {
+            osm_id: 1,
+            footprint: polygon![(x: 0.0, y: 0.0), (x: 12.0, y: 0.0), (x: 12.0, y: 8.0), (x: 0.0, y: 8.0), (x: 0.0, y: 0.0)],
+            base: 0.0,
+            wall_top: 6.0,
+            roof: Roof {
+                shape,
+                height: roof_h,
+                direction: None,
+                across: None,
+                colour: None,
+                material: None,
+                tagged: true,
+            },
+            colour: None,
+            material: None,
+            levels: None,
+        }
+    }
+
+    fn area_xz(m: &Mesh) -> f64 {
+        m.indices
+            .chunks(3)
+            .map(|t| {
+                let p = |i: u32| m.positions[i as usize];
+                let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+                (((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])) as f64).abs() / 2.0
+            })
+            .sum()
+    }
+
+    #[test]
+    fn flat_box() {
+        let (w, r) = mass_meshes(&mass(RoofShape::Flat, 0.0), 100.0, Local::new(0.0, 0.0));
+        assert_eq!(w.triangle_count(), 8);
+        assert!((area_xz(&r) - 96.0).abs() < 1e-3);
+        assert!(r.positions.iter().all(|p| (p[1] - 106.0).abs() < 1e-4));
+        assert!(r.normals.iter().all(|n| n[1] > 0.99));
+        // Walls face outwards: the south wall (z = 0 side, y = 0) normal points to +z.
+        assert!(w.normals.iter().any(|n| n[2] > 0.99));
+        assert!(w.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min) < 100.0);
+    }
+
+    #[test]
+    fn gabled_and_hipped_cover_footprint() {
+        for shape in [
+            RoofShape::Gabled,
+            RoofShape::Hipped,
+            RoofShape::Pyramidal,
+            RoofShape::Skillion,
+        ] {
+            let (w, r) = mass_meshes(&mass(shape, 3.0), 0.0, Local::new(0.0, 0.0));
+            assert!(
+                (area_xz(&r) - 96.0).abs() < 0.05,
+                "{shape:?} area {}",
+                area_xz(&r)
+            );
+            let top = r.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            assert!(
+                (top - 9.0).abs() < 0.01 || shape == RoofShape::Skillion,
+                "{shape:?} top {top}"
+            );
+            assert!(r.normals.iter().all(|n| n[1] > 0.0), "{shape:?} roof faces down");
+            // Wall tops reach the roof: the highest wall vertex is above the eaves.
+            let wtop = w.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            if shape == RoofShape::Gabled || shape == RoofShape::Skillion {
+                assert!(wtop > 6.5, "{shape:?} gable missing");
+            }
+        }
+    }
+
+    #[test]
+    fn building_on_slope_neither_floats_nor_sinks() {
+        // Terrain rising 1 m per 2 m eastwards, building 12 m wide.
+        let mut hf = Heightfield::new(Local::new(-20.0, -20.0), 2.0, 41, 41, 0.0);
+        for iy in 0..41 {
+            for ix in 0..41 {
+                hf.set(ix, iy, ix as f32);
+            }
+        }
+        let b = Building {
+            osm_id: 7,
+            kind: "house".into(),
+            outline: mass(RoofShape::Flat, 0.0).footprint,
+            masses: vec![mass(RoofShape::Gabled, 3.0)],
+        };
+        let parts = building_meshes(&b, &hf, Local::new(0.0, 0.0));
+        let walls = &parts
+            .iter()
+            .find(|(k, _)| matches!(k, MatKey::Facade(..)))
+            .unwrap()
+            .1;
+        let lowest = walls.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        // Lowest terrain under the outline is at x = 0: height 10.
+        assert!((9.5..=10.0).contains(&lowest), "lowest wall {lowest}");
+        // Roof sits on top of the walls (6 m above the reference).
+        let roof = &parts
+            .iter()
+            .find(|(k, _)| matches!(k, MatKey::Roof(..)))
+            .unwrap()
+            .1;
+        let eave = roof.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        assert!((eave - 16.0).abs() < 0.01, "eave {eave}");
+    }
+
+    #[test]
+    fn colours() {
+        assert_eq!(parse_colour("#ff8000"), Some([255, 128, 0]));
+        assert_eq!(parse_colour("#f80"), Some([255, 136, 0]));
+        assert_eq!(parse_colour("Beige"), Some([225, 210, 175]));
+        assert_eq!(parse_colour("nonsense"), None);
+    }
+}

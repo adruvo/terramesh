@@ -56,7 +56,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Result:** 25 km² of Bratislava (440 chunks, 1.06 M triangles, 256 px ground texture per chunk) generates in 5.2 s with a cached tile, 7 s including the Copernicus download; GLBs pass the Khronos validator with no errors or warnings and import in Godot 4.7 and Blender 5.2 (`docs/screenshots/m2-*.jpg`). Unity and Unreal imports move to M9; Mapterhorn and Terrarium to M8; WorldCover to M6. See `docs/adr/0003-terrain-and-glb.md`.
 
-## M3 - Buildings (about 2 weeks)
+## M3 - Buildings (about 2 weeks) - done 2026-12-05
 
 - Heights from `height`, `min_height`, levels, type defaults; building parts replace outlines.
 - Wall extrusion on terrain (foundation to lowest ground point), flat roofs with earcut.
@@ -64,6 +64,8 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 - Simple roofs without skeleton: skillion, pyramidal, gabled and hipped on rectangular footprints (ridge method).
 
 **Done when:** the old-town fixture looks like a town in all four tools; 10k buildings generate in under 5 s (to be measured); no building floats or sinks more than 0.5 m.
+
+**Result:** 16,457 buildings of Bratislava build in about 0.1 s (whole 25 km² run 5.6 s); walls start at the lowest terrain along the outline and reach 0.3 m below it (unit test on a slope); the old town renders as a town in Godot and Blender (`docs/screenshots/m3-*.jpg`), Unity and Unreal checks are in M9 with the other import tests. The facade atlas is procedural and our own instead of an OSM2World-style CC0 subset. Courtyard blocks keep flat roofs until the straight skeleton in M5. See `docs/adr/0004-buildings.md`.
 
 ## M4 - Roads (about 3 weeks)
 

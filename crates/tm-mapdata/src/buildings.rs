@@ -6,7 +6,7 @@
 //! bottom, and `roof:height` is the part of the height taken by the roof. When
 //! tags are missing, [`Style`] supplies defaults by building type.
 
-use geo::{Area, BoundingRect, Contains, InteriorPoint, Polygon};
+use geo::{Area, BoundingRect, Contains, InteriorPoint, MinimumRotatedRect, Polygon};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -133,19 +133,43 @@ fn resolve(
     // Roof shape: tag, or style default by type and size.
     let tagged_shape = t.get("roof:shape").and_then(RoofShape::from_tag);
     let area = footprint.unsigned_area();
+    // Short side and rectangularity of the minimum rotated rectangle.
+    let (short, rect_fill) = footprint
+        .exterior()
+        .minimum_rotated_rect()
+        .map(|r| {
+            let c = &r.exterior().0;
+            let a = (c[1].x - c[0].x).hypot(c[1].y - c[0].y);
+            let b = (c[2].x - c[1].x).hypot(c[2].y - c[1].y);
+            (a.min(b), area / (a * b).max(1e-9))
+        })
+        .unwrap_or((0.0, 0.0));
     let shape = tagged_shape.unwrap_or_else(|| {
-        let pitched =
-            style.roof.pitched_types.iter().any(|k| k == kind) && area <= style.roof.pitched_max_area;
-        if pitched {
-            RoofShape::from_tag(&style.roof.pitched_shape).unwrap_or(RoofShape::Gabled)
+        let rs = &style.roof;
+        let typed = rs.pitched_types.iter().any(|k| k == kind);
+        let levels_ok = levels.is_none_or(|l| l <= rs.pitched_max_levels);
+        if typed && levels_ok && area <= rs.pitched_max_area {
+            RoofShape::from_tag(&rs.pitched_shape).unwrap_or(RoofShape::Gabled)
+        } else if typed
+            && levels_ok
+            && short <= rs.pitched_max_short_side
+            && rect_fill >= rs.pitched_min_rectangularity
+        {
+            // Larger plain blocks (town houses, wings): hipped.
+            RoofShape::Hipped
         } else {
             RoofShape::Flat
         }
     });
+    let slope = style.roof.default_angle.to_radians().tan();
     let mut roof_height = tag_len("roof:height").unwrap_or(if roof_levels > 0.0 {
         roof_levels * style.roof.roof_level_height
     } else if shape.is_pitched() {
-        style.roof.default_pitched_height
+        if tagged_shape.is_none() && short > 0.0 {
+            (short * 0.5 * slope).clamp(1.5, 8.0)
+        } else {
+            style.roof.default_pitched_height
+        }
     } else {
         0.0
     });

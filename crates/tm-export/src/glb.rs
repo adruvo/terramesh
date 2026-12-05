@@ -55,8 +55,6 @@ pub struct GlbBuilder {
 pub enum ExportError {
     #[error("io error writing {0}: {1}")]
     Io(String, std::io::Error),
-    #[error("glb too large ({0} bytes)")]
-    TooLarge(usize),
 }
 
 impl GlbBuilder {
@@ -124,7 +122,17 @@ impl GlbBuilder {
     }
 
     /// Embed an 8-bit sRGB RGB image as PNG and return its texture index.
+    /// The texture is clamped at its edges (for per-chunk ground textures).
     pub fn add_texture_rgb(&mut self, name: &str, rgb: &[u8], width: u32, height: u32) -> usize {
+        self.add_texture(name, rgb, width, height, false)
+    }
+
+    /// Like [`Self::add_texture_rgb`] but repeating (for facades and roofs).
+    pub fn add_texture_rgb_repeat(&mut self, name: &str, rgb: &[u8], width: u32, height: u32) -> usize {
+        self.add_texture(name, rgb, width, height, true)
+    }
+
+    fn add_texture(&mut self, name: &str, rgb: &[u8], width: u32, height: u32, repeat: bool) -> usize {
         let mut png_bytes = Vec::new();
         {
             let mut enc = png::Encoder::new(&mut png_bytes, width, height);
@@ -139,7 +147,7 @@ impl GlbBuilder {
             .push(json!({"name": name, "bufferView": view, "mimeType": "image/png"}));
         // Sampler 0: linear filtering, clamp to edge (set in to_bytes).
         self.textures
-            .push(json!({"source": self.images.len() - 1, "sampler": 0}));
+            .push(json!({"source": self.images.len() - 1, "sampler": usize::from(repeat)}));
         self.textures.len() - 1
     }
 
@@ -162,9 +170,10 @@ impl GlbBuilder {
 
     /// Add a mesh with one primitive. Returns the mesh index, or `None` for an empty mesh.
     pub fn add_mesh(&mut self, name: &str, mesh: &Mesh, material: usize) -> Option<usize> {
-        if mesh.is_empty() {
-            return None;
-        }
+        self.add_mesh_multi(name, &[(mesh, material)])
+    }
+
+    fn primitive(&mut self, mesh: &Mesh, material: usize) -> Value {
         let pos = self.vec_accessor(&mesh.positions, true);
         let mut attrs = json!({"POSITION": pos});
         if mesh.normals.len() == mesh.positions.len() {
@@ -177,10 +186,21 @@ impl GlbBuilder {
             attrs["TEXCOORD_0"] = json!(self.vec_accessor(&mesh.uvs, false));
         }
         let ind = self.index_accessor(&mesh.indices, mesh.positions.len());
-        self.meshes.push(json!({
-            "name": name,
-            "primitives": [{"attributes": attrs, "indices": ind, "material": material, "mode": 4}],
-        }));
+        json!({"attributes": attrs, "indices": ind, "material": material, "mode": 4})
+    }
+
+    /// Add a mesh with one primitive per (mesh, material). Empty meshes are
+    /// skipped; returns `None` when nothing is left.
+    pub fn add_mesh_multi(&mut self, name: &str, parts: &[(&Mesh, usize)]) -> Option<usize> {
+        let prims: Vec<Value> = parts
+            .iter()
+            .filter(|(m, _)| !m.is_empty())
+            .map(|(m, mat)| self.primitive(m, *mat))
+            .collect();
+        if prims.is_empty() {
+            return None;
+        }
+        self.meshes.push(json!({"name": name, "primitives": prims}));
         Some(self.meshes.len() - 1)
     }
 
@@ -215,8 +235,7 @@ impl GlbBuilder {
         id
     }
 
-    /// Serialise to GLB bytes.
-    pub fn to_bytes(&self, generator: &str, copyright: &str) -> Result<Vec<u8>, ExportError> {
+    fn json_chunk(&self, generator: &str, copyright: &str) -> Vec<u8> {
         let mut doc = json!({
             "asset": {"version": "2.0", "generator": generator, "copyright": copyright},
             "scene": 0,
@@ -233,42 +252,57 @@ impl GlbBuilder {
         if !self.textures.is_empty() {
             doc["images"] = json!(self.images);
             doc["textures"] = json!(self.textures);
-            doc["samplers"] = json!([{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}]);
+            doc["samplers"] = json!([
+                {"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071},
+                {"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497},
+            ]);
         }
         let mut js = serde_json::to_vec(&doc).expect("json serialises");
         while !js.len().is_multiple_of(4) {
             js.push(b' ');
         }
-        let mut bin = self.bin.clone();
-        while !bin.len().is_multiple_of(4) {
-            bin.push(0);
-        }
+        js
+    }
+
+    /// Write the GLB to any writer without copying the binary buffer.
+    pub fn write_to(&self, out: &mut impl Write, generator: &str, copyright: &str) -> std::io::Result<()> {
+        let js = self.json_chunk(generator, copyright);
         let has_bin = !self.meshes.is_empty();
-        let total = 12 + 8 + js.len() + if has_bin { 8 + bin.len() } else { 0 };
+        let pad = (4 - self.bin.len() % 4) % 4;
+        let bin_len = self.bin.len() + pad;
+        let total = 12 + 8 + js.len() + if has_bin { 8 + bin_len } else { 0 };
         if total > u32::MAX as usize {
-            return Err(ExportError::TooLarge(total));
+            return Err(std::io::Error::other(format!("glb too large ({total} bytes)")));
         }
-        let mut out = Vec::with_capacity(total);
-        out.extend_from_slice(b"glTF");
-        out.extend_from_slice(&2u32.to_le_bytes());
-        out.extend_from_slice(&(total as u32).to_le_bytes());
-        out.extend_from_slice(&(js.len() as u32).to_le_bytes());
-        out.extend_from_slice(b"JSON");
-        out.extend_from_slice(&js);
+        out.write_all(b"glTF")?;
+        out.write_all(&2u32.to_le_bytes())?;
+        out.write_all(&(total as u32).to_le_bytes())?;
+        out.write_all(&(js.len() as u32).to_le_bytes())?;
+        out.write_all(b"JSON")?;
+        out.write_all(&js)?;
         if has_bin {
-            out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-            out.extend_from_slice(b"BIN\0");
-            out.extend_from_slice(&bin);
+            out.write_all(&(bin_len as u32).to_le_bytes())?;
+            out.write_all(b"BIN ")?;
+            out.write_all(&self.bin)?;
+            out.write_all(&[0u8; 3][..pad])?;
         }
-        Ok(out)
+        Ok(())
+    }
+
+    /// Serialise to GLB bytes.
+    pub fn to_bytes(&self, generator: &str, copyright: &str) -> Result<Vec<u8>, ExportError> {
+        let mut v = Vec::new();
+        self.write_to(&mut v, generator, copyright)
+            .map_err(|e| ExportError::Io("memory".into(), e))?;
+        Ok(v)
     }
 
     pub fn write(&self, path: &Path, generator: &str, copyright: &str) -> Result<(), ExportError> {
-        let bytes = self.to_bytes(generator, copyright)?;
         let err = |e| ExportError::Io(path.display().to_string(), e);
-        let mut f = std::fs::File::create(path).map_err(err)?;
-        f.write_all(&bytes).map_err(err)?;
-        Ok(())
+        let f = std::fs::File::create(path).map_err(err)?;
+        let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
+        self.write_to(&mut w, generator, copyright).map_err(err)?;
+        w.flush().map_err(err)
     }
 }
 

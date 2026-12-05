@@ -23,6 +23,72 @@ impl Mesh {
         self.indices.is_empty()
     }
 
+    /// Append another mesh; attributes missing on either side are dropped.
+    pub fn append(&mut self, other: &Mesh) {
+        let base = self.positions.len() as u32;
+        let keep = |a: bool, b: bool| a && b;
+        let had = !self.positions.is_empty();
+        let normals = keep(
+            !had || self.normals.len() == self.positions.len(),
+            other.normals.len() == other.positions.len(),
+        );
+        let uvs = keep(
+            !had || self.uvs.len() == self.positions.len(),
+            other.uvs.len() == other.positions.len(),
+        );
+        let colors = keep(
+            !had || self.colors.len() == self.positions.len(),
+            other.colors.len() == other.positions.len(),
+        );
+        self.positions.extend_from_slice(&other.positions);
+        if normals {
+            self.normals.extend_from_slice(&other.normals)
+        } else {
+            self.normals.clear()
+        }
+        if uvs {
+            self.uvs.extend_from_slice(&other.uvs)
+        } else {
+            self.uvs.clear()
+        }
+        if colors {
+            self.colors.extend_from_slice(&other.colors)
+        } else {
+            self.colors.clear()
+        }
+        self.indices.extend(other.indices.iter().map(|i| i + base));
+    }
+
+    /// Add a triangle with a flat normal; vertices are not shared.
+    /// The winding is flipped if needed so the face normal points along `outward`.
+    pub fn push_tri(&mut self, p: [[f32; 3]; 3], uv: [[f32; 2]; 3], outward: [f32; 3]) {
+        let u = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+        let v = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+        let mut n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if len < 1e-9 {
+            return;
+        }
+        n = n.map(|c| c / len);
+        let order = if n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] < 0.0 {
+            n = n.map(|c| -c);
+            [0, 2, 1]
+        } else {
+            [0, 1, 2]
+        };
+        let base = self.positions.len() as u32;
+        for k in order {
+            self.positions.push(p[k]);
+            self.normals.push(n);
+            self.uvs.push(uv[k]);
+        }
+        self.indices.extend([base, base + 1, base + 2]);
+    }
+
     /// Axis-aligned bounds of the positions.
     pub fn bounds(&self) -> ([f32; 3], [f32; 3]) {
         let mut lo = [f32::MAX; 3];
