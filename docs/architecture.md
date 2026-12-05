@@ -13,6 +13,10 @@ Terramesh turns a real-world area into a game-ready 3D level. This document fixe
 4. **Offline and licence-clean**: works without network after download, writes the credits automatically.
 5. **Deterministic**: the same input and settings give byte-identical output.
 
+## Platforms
+
+Windows, Linux and macOS (Intel and Apple Silicon) are all first-class: every milestone is tested on all three, CI builds and tests on all three, and releases ship packages for all three. No platform-specific code in the core; file paths, cache dirs and memory checks go through cross-platform crates (`dirs`, `sysinfo`).
+
 ## Non-goals for 1.0
 
 - Runtime streaming of the whole planet (we generate files, the engine loads them).

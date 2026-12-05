@@ -12,7 +12,7 @@ A user picks an area anywhere on Earth (map or bbox), chooses an engine, and get
 - water, landuse surfaces, forests, street trees and lamps
 - collisions, engine heightmaps and splatmaps, credits
 - desktop app with map, presets, preview and progress; CLI for automation; Godot plugin
-- packages for Windows and Linux (macOS builds best effort)
+- Windows, Linux and macOS (Intel and Apple Silicon) as equal platforms, with packages for all three
 
 The plan below delivers all of that. What is left after it (the remaining 10% or less) is listed at the end.
 
@@ -26,13 +26,13 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 ## M0 - Foundation (about 1 week)
 
 - Cargo workspace with the crates from the architecture (empty where not needed yet), MIT OR Apache-2.0, NOTICE.
-- CI on GitHub Actions: fmt, clippy (deny warnings), tests on Windows and Linux.
+- CI on GitHub Actions: fmt, clippy (deny warnings), tests on Windows, Linux and macOS (Apple Silicon runner; Intel Mac covered by a cross-build check).
 - Benchmark harness: `terramesh --benchmark` prints per-stage time and peak RAM; CI job runs it on fixtures and posts the comparison.
 - Fixtures: three small `.osm.pbf` clips (dense old town: Bratislava Staré Mesto; hilly suburb; rural area with forest and river) plus elevation samples, under 20 MB total, with licence notes.
 - `tm-core`: Bbox, LatLon, Projection (local transverse Mercator, f64), chunk grid, Settings, credits registry.
 - CLI skeleton: `terramesh generate --bbox ... --out ...`, `terramesh cache info|clear`.
 
-**Done when:** CI is green on both OSes, the benchmark prints a table, projection round-trip tests pass under 1 mm error over 50 km.
+**Done when:** CI is green on all three OSes, the benchmark prints a table, projection round-trip tests pass under 1 mm error over 50 km.
 
 ## M1 - Data in (about 2 weeks)
 
@@ -115,17 +115,18 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 - 3D preview with chunk loading.
 - Settings stored per user; recent areas.
 
-**Done when:** a new user can go from start to an exported level in under 2 minutes without reading docs (tested with a person who has not seen the app); app works on Windows and Linux.
+**Done when:** a new user can go from start to an exported level in under 2 minutes without reading docs (tested with a person who has not seen the app); app works on Windows, Linux and macOS.
 
 ## M10 - Godot plugin, packaging, docs, 1.0 release (about 2 weeks)
 
 - `tm-godot`: editor dock to pick a bbox and generate straight into the project, with collisions and MultiMesh trees set up.
-- Packages: Windows installer and portable zip, Linux AppImage; macOS build best effort; signed where free options exist.
+- Packages: Windows installer and portable zip, Linux AppImage (plus .deb), macOS universal .dmg (Intel and Apple Silicon).
+- Signing: Windows and macOS packages are unsigned at first, because Apple notarisation needs a paid developer account. The macOS install guide explains the one-time "Open anyway" step; Homebrew tap as an easier route. Notarisation can be added later if a sponsor or donation covers the fee.
 - Docs: README with screenshots and GIF, user guide per engine, CLI reference, data and licence page, contribution guide.
 - Example projects: one Godot scene and one Blender file built from a fixture.
 - Release checklist, changelog, version 1.0.0; switch repository to public when the owner approves.
 
-**Done when:** install from the release page and generate a level in Godot within 5 minutes on a clean machine.
+**Done when:** install from the release page and generate a level in Godot within 5 minutes on a clean machine, tested on Windows, Linux and macOS.
 
 ## Total
 
@@ -144,4 +145,4 @@ About 25 weeks of part-time work (estimate). M2 gives the first demo, M4 the fir
 
 - Final project name (Terramesh is a working name).
 - Whether to publish early (after M2 or M4) to gather feedback, or at 1.0.
-- macOS support level.
+- Whether to pay for Apple notarisation later (smoother macOS install).
