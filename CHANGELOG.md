@@ -5,6 +5,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-06
+
+Levels that match the real place: measured trees, 1 m terrain, sea, real roof materials,
+shop fronts and street detail only where mapped, CC0 photo materials ([plan-realism.md](docs/plan-realism.md)).
+
 ### Added
 - `--instancing auto|on|off`: trees and props as `EXT_mesh_gpu_instancing` instances (ADR 0013);
   rural levels about 3x smaller, faster export, less memory. The Godot plugin imports them as
@@ -23,7 +28,7 @@ follow [Semantic Versioning](https://semver.org/).
 - Sea from `natural=coastline`, rippled water material, dry beds for intermittent streams (ADR 0018).
 - Bundled CC0 photo materials (ambientCG) for roads, paving, gravel, concrete and roofs, `--textures cc0|procedural` (ADR 0019).
 - Building collision as convex parts per mass instead of one box (correct L/U shapes and courtyards, and faster).
-- Golden snapshot test of the old-town fixture.
+- Golden snapshot test of the old-town fixture and a property test for multipolygon ring assembly.
 
 ### Changed
 - Realism pass 1 (ADR 0012): PBR facade, roof and road textures with normal and roughness maps,
