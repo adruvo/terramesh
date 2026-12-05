@@ -8,6 +8,7 @@
 pub mod areas;
 pub mod buildings;
 pub mod clip;
+pub mod coast;
 pub mod geojson;
 pub mod parse;
 pub mod repair;
@@ -86,7 +87,18 @@ pub fn build(osm: &OsmData, bbox: Bbox, buffer_m: f64, style: &Style) -> MapData
     let polygons = clip::polygons(areas::collect_polygons(osm, &projection, &mut stats), work);
     let roads = clip::roads(roads::build(osm, &projection, style, &mut stats), &work);
     let mut buildings = buildings::build(&polygons, style, &mut stats);
-    let area_list = areas::build_areas(&polygons);
+    let mut area_list = areas::build_areas(&polygons);
+    let sea = coast::sea(osm, &projection, &work);
+    if !sea.is_empty() {
+        *stats.entry("sea_polygons".into()).or_default() += sea.len() as u64;
+    }
+    area_list.extend(sea.into_iter().map(|polygon| Area {
+        osm_id: coast::SEA_ID,
+        kind: AreaKind::Water,
+        polygon,
+        layer: 0,
+        leaf_type: None,
+    }));
     let lines = areas::build_lines(osm, &projection, style)
         .into_iter()
         .flat_map(|l| {

@@ -37,10 +37,11 @@ pub enum Kind {
     Concrete,
     Rail,
     Zebra,
+    Water,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 18] = [
+    pub const ALL: [Kind; 19] = [
         Kind::FacadeResidential,
         Kind::FacadeCommercial,
         Kind::FacadeIndustrial,
@@ -59,6 +60,7 @@ impl Kind {
         Kind::Concrete,
         Kind::Rail,
         Kind::Zebra,
+        Kind::Water,
     ];
 }
 
@@ -81,7 +83,7 @@ pub struct Cached {
 }
 
 fn cache(kind: Kind) -> &'static OnceLock<Cached> {
-    static CACHE: [OnceLock<Cached>; 18] = [const { OnceLock::new() }; 18];
+    static CACHE: [OnceLock<Cached>; 19] = [const { OnceLock::new() }; 19];
     &CACHE[Kind::ALL.iter().position(|k| *k == kind).expect("kind is listed")]
 }
 
@@ -192,6 +194,7 @@ pub fn generate(kind: Kind) -> PbrSet {
         Kind::Concrete => concrete(),
         Kind::Rail => rail(),
         Kind::Zebra => zebra(),
+        Kind::Water => water(),
     }
 }
 
@@ -590,6 +593,30 @@ fn zebra() -> PbrSet {
         road.blend(Px::new([0.86 + fine * 0.04; 3], 0.0008, 0.6), bar * (1.0 - wear))
     });
     finish(&px, &Finish::rect(4.0, 1.0, 6.0))
+}
+
+/// Small wind waves, 8 m per tile: a few crossing wave trains with whole-number
+/// periods per tile so it repeats seamlessly. Albedo is white (the material
+/// colour is the water), roughness low.
+fn water() -> PbrSet {
+    use std::f32::consts::TAU;
+    let waves: [(f32, f32, f32, f32); 6] = [
+        (3.0, 1.0, 0.035, 0.0),
+        (-2.0, 3.0, 0.03, 1.3),
+        (5.0, -2.0, 0.018, 2.1),
+        (1.0, 6.0, 0.014, 0.4),
+        (-7.0, -4.0, 0.008, 3.0),
+        (9.0, 5.0, 0.006, 5.2),
+    ];
+    let px = layers(|x, y| {
+        let (u, v) = (x as f32 / SIZE as f32, y as f32 / SIZE as f32);
+        let h: f32 = waves
+            .iter()
+            .map(|&(kx, ky, a, ph)| 0.6 * a * (TAU * (kx * u + ky * v) + ph).sin())
+            .sum();
+        Px::new([0.96 + h * 0.5; 3], h, 0.06)
+    });
+    finish(&px, &Finish::square(8.0, 0.0))
 }
 
 fn roof_flat() -> PbrSet {

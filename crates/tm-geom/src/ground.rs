@@ -285,6 +285,7 @@ pub fn classify(
         }
         let (g, half) = match l.kind {
             Rail | Tram | LightRail | NarrowGauge => (Ground::Rail, 1.8),
+            River | Canal | Stream | Ditch if l.intermittent => (Ground::Rock, (l.size * 0.5).max(0.75)),
             River | Canal | Stream | Ditch => (Ground::Water, (l.size * 0.5).max(0.75)),
             _ => continue,
         };

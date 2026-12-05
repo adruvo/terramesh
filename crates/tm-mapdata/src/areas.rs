@@ -244,6 +244,9 @@ pub struct Line {
     pub layer: i32,
     pub bridge: bool,
     pub tunnel: bool,
+    /// `intermittent=yes` waterways: usually dry, drawn as a bed without water.
+    #[serde(default)]
+    pub intermittent: bool,
 }
 
 fn line_kind(t: &Tags, style: &Style) -> Option<(LineKind, f64)> {
@@ -304,6 +307,7 @@ pub fn build_lines(osm: &OsmData, proj: &Projection, style: &Style) -> Vec<Line>
                 layer: w.tags.get("layer").and_then(parse::int).unwrap_or(0),
                 bridge: parse::truthy(w.tags.get("bridge")),
                 tunnel: parse::truthy(w.tags.get("tunnel")),
+                intermittent: parse::truthy(w.tags.get("intermittent")),
             })
         })
         .collect()

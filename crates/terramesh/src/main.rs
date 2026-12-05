@@ -408,11 +408,15 @@ impl Materials {
 
 impl Materials {
     fn water(&mut self, glb: &mut tm_export::GlbBuilder) -> usize {
-        *self.water.get_or_insert_with(|| {
-            let mut d = tm_export::MaterialDesc::matte("water", [0.16, 0.32, 0.42, 1.0]);
-            d.roughness = 0.08;
-            glb.add_material(&d)
-        })
+        if let Some(w) = self.water {
+            return w;
+        }
+        let set = self.texture_set(glb, "water", tm_export::textures::Kind::Water);
+        let mut d = tm_export::MaterialDesc::matte("water", [0.16, 0.32, 0.42, 1.0]);
+        set.apply(&mut d);
+        let w = glb.add_material(&d);
+        self.water = Some(w);
+        w
     }
 
     fn vegetation(&mut self, glb: &mut tm_export::GlbBuilder) -> usize {

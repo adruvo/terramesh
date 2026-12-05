@@ -52,11 +52,12 @@ Goal: levels that look like the real place from street level and from the air, w
 - Done when: the 50-junction review has no new errors and fixes the two open cases, crossings and fences are visible in the fixtures.
 - Result: crossings, walls, fences and hedges visible in the old town; speed within 10 %. The two junction cases stay open. Screenshots `docs/screenshots/m15-*`.
 
-## M16 - Water and coast
+## M16 - Water and coast - done 2026-12-05 (ADR 0018)
 
-- `natural=coastline` to sea polygons per chunk; sea at sea level with a shore.
-- Water material with normal map, depth tint and transparency per profile; `intermittent` streams as dry beds.
+- `natural=coastline` to sea polygons (vector walk round the area, islands cut out); sea at sea level with the shore carved like lakes.
+- Water material with a seamless wave normal map; `intermittent` streams as dry beds. Transparency and depth tint left out (ADR 0018).
 - Done when: a coastal bbox (e.g. Split or Nice) has sea, lakes and rivers look like water in Godot and Blender.
+- Result: Split has its sea, harbour and riva; rivers and lakes use the rippled material; benchmark unchanged. Screenshots `docs/screenshots/m16-*`.
 
 ## M17 - CC0 materials and compression
 

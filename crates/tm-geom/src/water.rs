@@ -182,6 +182,13 @@ pub fn water_areas(map: &MapData, profiles: &[(usize, Profile)], hf: &Heightfiel
                     .map(|(i, _)| *i)
                     .collect()
             };
+            // The sea lies at sea level (0 m in every supported elevation source).
+            if a.osm_id == tm_mapdata::coast::SEA_ID {
+                return WaterArea {
+                    polygon: a.polygon.clone(),
+                    level: Level::Flat(-SURFACE_DROP),
+                };
+            }
             let mut through = crossing(&[LineKind::River, LineKind::Canal]);
             if through.is_empty() {
                 through = crossing(&[LineKind::Stream]);
@@ -378,6 +385,10 @@ pub fn meshes(
     let wanted: std::collections::BTreeSet<ChunkId> = chunks.iter().copied().collect();
     let area_mask: Vec<&Polygon<f64>> = areas.iter().map(|a| &a.polygon).collect();
     for (i, p) in profiles {
+        if map.lines[*i].intermittent {
+            // A dry bed: carved and textured, but no water surface.
+            continue;
+        }
         let w = map.lines[*i].size;
         for (id, part) in by_chunk(p, grid) {
             if !wanted.contains(&id) {
@@ -435,6 +446,7 @@ mod tests {
             layer: 0,
             bridge: false,
             tunnel: false,
+            intermittent: false,
         }];
         let ps = waterway_profiles(&lines, &hf);
         let (_, p) = &ps[0];
