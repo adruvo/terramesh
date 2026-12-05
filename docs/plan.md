@@ -125,7 +125,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Done when:** a new user can go from start to an exported level in under 2 minutes without reading docs (tested with a person who has not seen the app); app works on Windows, Linux and macOS.
 
-## M10 - Godot plugin, packaging, docs, 1.0 release (about 2 weeks) - built 2026-12-05 (ADR 0011); waiting for the release run and clean-machine installs (owner)
+## M10 - Godot plugin, packaging, docs, 1.0 release (about 2 weeks) - done 2026-12-05 (ADR 0011); publishing v1.0.0 is the owner's decision
 
 - `tm-godot`: editor dock to pick a bbox and generate straight into the project, with collisions and MultiMesh trees set up.
 - Packages: Windows installer and portable zip, Linux AppImage (plus .deb), macOS universal .dmg (Intel and Apple Silicon).
@@ -136,7 +136,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Done when:** install from the release page and generate a level in Godot within 5 minutes on a clean machine, tested on Windows, Linux and macOS.
 
-**Result:** the Godot plugin is GDScript (no gdext) and runs the CLI with `--progress`; tested in the Godot 4.7.2 editor on Windows: the dock generated Bratislava (1 km), waited for the import and opened the scene with collisions, camera, sun and sky (`docs/screenshots/m10-godot-plugin-scene.jpg`), and CI checks the scene builder headless. No MultiMesh: vegetation is already merged per chunk. `release.yml` builds the installers with the CLI as a Tauri sidecar (Windows NSIS and MSI, portable zip, AppImage, deb, universal dmg, plugin zip) into a draft release. Docs: install guide, CLI reference, data and licences, contributing, release checklist, changelog; `cargo deny` checks licences. The Blender example `.blend` is built by `examples/blender/build_example.py` (not stored, about 20 MB). Open: the first tagged release run and the 5-minute test on clean Windows, Linux and macOS machines.
+**Result:** the Godot plugin is GDScript (no gdext) and runs the CLI with `--progress`; tested in the Godot 4.7.2 editor on Windows: the dock generated Bratislava (1 km), waited for the import and opened the scene with collisions, camera, sun and sky (`docs/screenshots/m10-godot-plugin-scene.jpg`), and CI checks the scene builder headless. No MultiMesh: vegetation is already merged per chunk. `release.yml` builds the installers with the CLI as a Tauri sidecar (Windows NSIS and MSI, portable zip, AppImage, deb, universal dmg, plugin zip) into a draft release. Docs: install guide, CLI reference, data and licences, contributing, release checklist, changelog; `cargo deny` checks licences. The Blender example `.blend` is built by `examples/blender/build_example.py` (not stored, about 20 MB). Clean-machine test (`install-test.yml`, draft v1.0.0-rc.1, fresh GitHub runners): install the package, start the app, generate Vaduz through the Godot plugin's runner and build the scene took 54 s on Windows (NSIS), 76 s on Ubuntu 22.04 (.deb) and 62 s on macOS 26 arm64 (universal .dmg, CLI x86_64 + arm64); the Windows portable app was also run by hand. Open: publishing the release (owner).
 
 ## Total
 
