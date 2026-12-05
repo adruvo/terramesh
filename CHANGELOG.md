@@ -13,6 +13,9 @@ follow [Semantic Versioning](https://semver.org/).
   national terrain models in Slovakia, Austria, Germany, Switzerland, Poland and more, credits per
   area; Copernicus GLO-30 as fallback.
 - Forest canopy removed from GLO-30 surface models.
+- Trees at their real positions and heights from the Meta/WRI canopy height model (`--canopy`),
+  tree species from OSM `genus`, ESA WorldCover under unmapped ground (`--landcover`), soft
+  borders between natural ground classes (ADR 0015).
 
 ### Changed
 - Realism pass 1 (ADR 0012): PBR facade, roof and road textures with normal and roughness maps,

@@ -20,6 +20,7 @@ tm-pipeline.workspace = true
 tm-osm.workspace = true
 tm-mapdata.workspace = true
 tm-elevation.workspace = true
+tm-landcover.workspace = true
 tm-geom.workspace = true
 tm-export.workspace = true
 rayon.workspace = true

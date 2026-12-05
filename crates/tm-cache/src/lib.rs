@@ -172,6 +172,65 @@ impl Cache {
         Ok(dest)
     }
 
+    /// Download bytes `start..start + len` of `url` to `rel` (a byte range of a
+    /// cloud-optimised file) unless a copy younger than `ttl` exists. A 404 is remembered.
+    pub fn fetch_range(
+        &self,
+        url: &str,
+        start: u64,
+        len: u64,
+        rel: &str,
+        ttl: Duration,
+    ) -> Result<Vec<u8>, CacheError> {
+        let dest = self.root.join(rel);
+        if fresh(&dest, ttl) {
+            return fs::read(&dest).map_err(io_err(&dest));
+        }
+        let neg = dest.with_extension("404");
+        if fresh(&neg, ttl) {
+            return Err(CacheError::NotFound(url.to_string()));
+        }
+        if let Some(dir) = dest.parent() {
+            fs::create_dir_all(dir).map_err(io_err(dir))?;
+        }
+        let req = ureq::get(url)
+            .header("User-Agent", user_agent())
+            .header("Range", format!("bytes={start}-{}", start + len.max(1) - 1));
+        let resp = match req.call() {
+            Ok(r) => r,
+            Err(ureq::Error::StatusCode(404)) => {
+                fs::write(&neg, b"404").map_err(io_err(&neg))?;
+                return Err(CacheError::NotFound(url.to_string()));
+            }
+            Err(e) => {
+                return Err(CacheError::Download {
+                    url: url.into(),
+                    message: e.to_string(),
+                });
+            }
+        };
+        let whole = resp.status().as_u16() == 200;
+        let mut body = Vec::with_capacity(len as usize);
+        resp.into_body()
+            .into_reader()
+            .read_to_end(&mut body)
+            .map_err(|e| CacheError::Download {
+                url: url.into(),
+                message: e.to_string(),
+            })?;
+        if whole {
+            // Server ignored the range: cut the part out.
+            body = body
+                .get(start as usize..(start + len) as usize)
+                .unwrap_or(&[])
+                .to_vec();
+        }
+        let part = dest.with_extension("part");
+        fs::write(&part, &body).map_err(io_err(&part))?;
+        fs::rename(&part, &dest).map_err(io_err(&dest))?;
+        Ok(body)
+    }
+
     /// Store a derived value under `kind/key` (postcard + lz4).
     pub fn put_derived<T: Serialize>(&self, kind: &str, key: &str, value: &T) -> Result<(), CacheError> {
         let dir = self.dir(&format!("derived/{kind}"))?;

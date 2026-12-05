@@ -39,6 +39,7 @@ tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw
 tm-osm = { path = "crates/tm-osm" }
 tm-mapdata = { path = "crates/tm-mapdata" }
 tm-elevation = { path = "crates/tm-elevation" }
+tm-landcover = { path = "crates/tm-landcover" }
 tm-geom = { path = "crates/tm-geom" }
 tm-export = { path = "crates/tm-export" }
 

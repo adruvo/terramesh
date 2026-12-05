@@ -311,7 +311,11 @@ pub fn build_lines(osm: &OsmData, proj: &Projection, style: &Style) -> Vec<Line>
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PointKind {
-    Tree { leaf_type: Option<String> },
+    Tree {
+        leaf_type: Option<String>,
+        /// `genus` (Latin, e.g. "Tilia"); picks the crown shape.
+        genus: Option<String>,
+    },
     StreetLamp,
     Bench,
     WasteBasket,
@@ -335,6 +339,10 @@ fn point_kind(t: &Tags) -> Option<PointKind> {
     if t.is("natural", "tree") {
         return Some(PointKind::Tree {
             leaf_type: t.get("leaf_type").map(str::to_string),
+            genus: t
+                .get("genus")
+                .or_else(|| t.get("species").and_then(|s| s.split_whitespace().next()))
+                .map(str::to_string),
         });
     }
     if t.is("natural", "peak") {

@@ -1,6 +1,6 @@
 [package]
 name = "tm-landcover"
-description = "Terramesh: Land cover (ESA WorldCover) reading"
+description = "Terramesh: land cover rasters read from cloud-optimised GeoTIFFs (Meta/WRI canopy height)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,12 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+tm-core.workspace = true
+tm-cache.workspace = true
+flate2.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

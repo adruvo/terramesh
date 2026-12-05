@@ -26,7 +26,7 @@ impl DataSource {
                 "Map data © OpenStreetMap contributors, ODbL - https://www.openstreetmap.org/copyright".into()
             }
             Self::CopernicusGlo30 => "Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved".into(),
-            Self::EsaWorldCover => "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021)".into(),
+            Self::EsaWorldCover => "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0".into(),
             Self::AwsTerrainTiles => "Elevation: Terrain Tiles (Mapzen / Linux Foundation), see https://github.com/tilezen/joerd/blob/master/docs/attribution.md".into(),
             Self::OvertureMaps => "© OpenStreetMap contributors, Overture Maps Foundation".into(),
             Self::Other { name, attribution } => format!("{name}: {attribution}"),

@@ -46,6 +46,46 @@ pub struct Instance {
     /// Rotation around the vertical axis, radians, and uniform scale.
     pub yaw: f64,
     pub scale: f64,
+    /// Model variant (0-2): for broadleaf trees round, tall or wide crown.
+    pub variant: u8,
+}
+
+/// Height of a model at scale 1, metres (top of the crown).
+fn model_height(kind: Kind, variant: u8) -> f64 {
+    match (kind, variant % 3) {
+        (Kind::Broadleaf, 0) => 8.8,
+        (Kind::Broadleaf, 1) => 10.6,
+        (Kind::Broadleaf, _) => 7.4,
+        (Kind::Conifer, v) => 12.0 * (1.0 + f64::from(v) * 0.08),
+        (Kind::Bush, _) => 1.7,
+        _ => 1.0,
+    }
+}
+
+/// Default variant from the position, so neighbours differ.
+fn pos_variant(x: f64, y: f64) -> u8 {
+    ((x * 7.0 + y * 13.0).abs() as u64 % 3) as u8
+}
+
+/// Tree kind and crown variant from `genus` (and `leaf_type`), if it says anything.
+fn species(genus: Option<&str>, leaf_type: Option<&str>) -> Option<(Kind, u8)> {
+    let g = genus.map(str::to_ascii_lowercase);
+    match g.as_deref() {
+        Some("pinus" | "picea" | "abies" | "larix" | "pseudotsuga" | "taxus" | "thuja" | "cedrus") => {
+            Some((Kind::Conifer, 0))
+        }
+        Some("betula" | "populus" | "carpinus" | "alnus" | "sorbus" | "prunus") => Some((Kind::Broadleaf, 1)),
+        Some("quercus" | "fagus" | "aesculus" | "platanus" | "juglans" | "salix" | "ulmus") => {
+            Some((Kind::Broadleaf, 2))
+        }
+        Some("tilia" | "acer" | "fraxinus" | "robinia" | "malus" | "celtis" | "gleditsia") => {
+            Some((Kind::Broadleaf, 0))
+        }
+        _ => match leaf_type {
+            Some("needleleaved") => Some((Kind::Conifer, 0)),
+            _ => None,
+        },
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -103,7 +143,11 @@ fn clear(g: &GroundGrid, p: Local, r: f64) -> bool {
 }
 
 /// Place all vegetation and props. Sorted by position, identical across runs.
-pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield) -> Vec<Instance> {
+///
+/// `canopy` holds trees measured from a canopy height model (position and
+/// height, ADR 0015). When it is not empty it replaces the random forest,
+/// park and scrub fill: trees then stand where they really grow.
+pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Local, f32)]) -> Vec<Instance> {
     // Zones on a 2 m raster over the ground grid's extent.
     let gs = &ground.spec;
     let zspec = Spec {
@@ -146,7 +190,8 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield) -> Vec<Instan
     let y0 = (gs.origin.y / CELL).floor() as i64;
     let x1 = ((gs.origin.x + gs.nx as f64 * gs.spacing) / CELL).ceil() as i64;
     let y1 = ((gs.origin.y + gs.ny as f64 * gs.spacing) / CELL).ceil() as i64;
-    let mut out: Vec<Instance> = (y0..y1)
+    let measured = !canopy.is_empty();
+    let mut out: Vec<Instance> = (y0..if measured { y0 } else { y1 })
         .into_par_iter()
         .flat_map_iter(|cy| {
             let zone_at = &zone_at;
@@ -181,6 +226,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield) -> Vec<Instan
                             z: hf.sample(c) as f64,
                             yaw: unit(h, 3) * std::f64::consts::TAU,
                             scale: 0.55 + 0.15 * roll,
+                            variant: pos_variant(c.x, c.y),
                         });
                     }
                     _ => return None,
@@ -196,21 +242,68 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield) -> Vec<Instan
                     z: hf.sample(p) as f64,
                     yaw: unit(h, 3) * std::f64::consts::TAU,
                     scale: 0.8 + 0.45 * unit(mix(h), 0),
+                    variant: pos_variant(p.x, p.y),
                 })
             })
         })
         .collect();
 
+    if measured {
+        // Footprints on the 2 m raster: a "tree" over a roof is a misread of the model.
+        let mut roofs = vec![false; zspec.nx * zspec.ny];
+        for b in &map.buildings {
+            fill_polygon(&zspec, &b.outline, |ix, iy| roofs[iy * zspec.nx + ix] = true);
+        }
+        let roof_at = |p: Local| grid_cell(&zspec, p).is_some_and(|(ix, iy)| roofs[iy * zspec.nx + ix]);
+        out = canopy
+            .par_iter()
+            .filter_map(|&(p, height)| {
+                if roof_at(p) {
+                    return None;
+                }
+                let g = ground_at(ground, p)?;
+                if matches!(g, Ground::Water | Ground::Asphalt | Ground::Rail) {
+                    return None;
+                }
+                let h = hash3((p.x * 10.0) as i64, (p.y * 10.0) as i64, 5);
+                let z = zone_at(p);
+                let kind = if height < 4.0 && z != Zone::Conifer {
+                    Kind::Bush
+                } else {
+                    match z {
+                        Zone::Conifer => Kind::Conifer,
+                        Zone::Mixed if unit(h, 0) < 0.45 => Kind::Conifer,
+                        _ => Kind::Broadleaf,
+                    }
+                };
+                let variant = pos_variant(p.x, p.y);
+                Some(Instance {
+                    kind,
+                    x: p.x,
+                    y: p.y,
+                    z: hf.sample(p) as f64,
+                    yaw: unit(h, 1) * std::f64::consts::TAU,
+                    scale: (f64::from(height) / model_height(kind, variant)).clamp(0.25, 4.0),
+                    variant,
+                })
+            })
+            .collect();
+    }
+    let canopy_trees = out.len();
+
     // Mapped single trees, tree rows, street furniture.
     for pt in &map.points {
+        let mut variant = pos_variant(pt.pos.x, pt.pos.y);
         let kind = match &pt.kind {
-            PointKind::Tree { leaf_type } => {
-                if leaf_type.as_deref() == Some("needleleaved") {
-                    Kind::Conifer
-                } else {
-                    Kind::Broadleaf
+            PointKind::Tree { leaf_type, genus } => match species(genus.as_deref(), leaf_type.as_deref()) {
+                Some((k, v)) => {
+                    if genus.is_some() {
+                        variant = v;
+                    }
+                    k
                 }
-            }
+                None => Kind::Broadleaf,
+            },
             PointKind::StreetLamp => Kind::StreetLamp,
             PointKind::Bench => Kind::Bench,
             PointKind::WasteBasket => Kind::WasteBasket,
@@ -232,6 +325,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield) -> Vec<Instan
             z: hf.sample(pt.pos) as f64,
             yaw: unit(h, 1) * std::f64::consts::TAU,
             scale,
+            variant,
         });
     }
     for l in map.lines.iter().filter(|l| l.kind == LineKind::TreeRow) {
@@ -251,12 +345,30 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield) -> Vec<Instan
                         z: hf.sample(p) as f64,
                         yaw: unit(h, 0) * std::f64::consts::TAU,
                         scale: 0.7 + 0.2 * unit(h, 1),
+                        variant: pos_variant(p.x, p.y),
                     });
                 }
                 t += 8.0;
             }
             carry = t - len;
         }
+    }
+    if measured {
+        // A mapped tree replaces the measured crown it stands in.
+        let mapped: std::collections::HashSet<(i64, i64)> = out[canopy_trees..]
+            .iter()
+            .filter(|i| matches!(i.kind, Kind::Broadleaf | Kind::Conifer))
+            .map(|i| ((i.x / 3.0).floor() as i64, (i.y / 3.0).floor() as i64))
+            .collect();
+        let mut k = 0;
+        out.retain(|i| {
+            k += 1;
+            if k > canopy_trees {
+                return true;
+            }
+            let (cx, cy) = ((i.x / 3.0).floor() as i64, (i.y / 3.0).floor() as i64);
+            !(-1..=1).any(|dx| (-1..=1).any(|dy| mapped.contains(&(cx + dx, cy + dy))))
+        });
     }
     out.sort_by(|a, b| {
         a.y.total_cmp(&b.y)
@@ -469,9 +581,9 @@ const KINDS: [Kind; 6] = [
     Kind::WasteBasket,
 ];
 
-/// Model variant of an instance (three per kind), from its position.
+/// Model variant of an instance (three per kind).
 fn variant_of(i: &Instance) -> u64 {
-    ((i.x * 7.0 + i.y * 13.0).abs() as u64) % 3
+    u64::from(i.variant % 3)
 }
 
 /// One model with its variant, in glTF axes (x east, y up, z south) around its base point.
@@ -610,6 +722,7 @@ mod tests {
             z: 12.0,
             yaw: 0.7,
             scale: 1.3,
+            variant: 1,
         }];
         let id = grid.chunk_of(Local::new(300.0, 40.0));
         let merged = &meshes(&inst, &grid, &[id])[&id];

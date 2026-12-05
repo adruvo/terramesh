@@ -103,6 +103,15 @@ struct GenerateArgs {
     /// Copernicus GLO-30 elsewhere) or copernicus (GLO-30 only).
     #[arg(long, default_value = "mapterhorn")]
     elevation: ElevationSource,
+    /// Place trees where a canopy height model (Meta/WRI CHMv2, about 1 m) sees
+    /// them, with their measured heights; --canopy false uses random fill of
+    /// mapped forests and parks. Off automatically with --dem.
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    canopy: bool,
+    /// Ground under areas OSM does not map from ESA WorldCover 10 m satellite
+    /// land cover; --landcover false leaves it grass. Off automatically with --dem.
+    #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+    landcover: bool,
     /// Seed for random choices.
     #[arg(long, default_value_t = 0)]
     seed: u64,
@@ -645,7 +654,65 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         ny: (last.y - first.y + 1) as usize * px,
                     };
                     let t0 = std::time::Instant::now();
-                    let mut g = ground::classify(m, spec);
+                    // Satellite land cover under what OSM does not map (ADR 0015).
+                    let landcover = (args.landcover && args.dem.is_empty())
+                        .then(|| {
+                            match tm_landcover::worldcover::classes(cache, &bbox.buffered(settings.buffer_m)) {
+                                Ok(c) => Some(c),
+                                Err(e) => {
+                                    tracing::warn!(error = %e, "WorldCover unavailable, unmapped ground stays grass");
+                                    None
+                                }
+                            }
+                        })
+                        .flatten();
+                    const BG: f64 = 4.0;
+                    let (bw, bh) = (
+                        (spec.nx as f64 * spec.spacing / BG).ceil() as usize + 1,
+                        (spec.ny as f64 * spec.spacing / BG).ceil() as usize + 1,
+                    );
+                    let bg: Vec<Option<ground::Ground>> = match &landcover {
+                        Some(c) => {
+                            use rayon::prelude::*;
+                            use tm_landcover::worldcover::Class;
+                            let v: Vec<Option<ground::Ground>> = (0..bw * bh)
+                                .into_par_iter()
+                                .map(|i| {
+                                    let p = Local::new(
+                                        origin.x + (i % bw) as f64 * BG,
+                                        origin.y + (i / bw) as f64 * BG,
+                                    );
+                                    let ll = projection.inverse(p);
+                                    Some(match c.at(ll.lon, ll.lat)? {
+                                        Class::Tree => ground::Ground::Forest,
+                                        Class::Shrub => ground::Ground::Scrub,
+                                        Class::Grass | Class::Moss => ground::Ground::Meadow,
+                                        Class::Crop => ground::Ground::Farmland,
+                                        Class::Built => ground::Ground::Urban,
+                                        Class::Bare | Class::Snow => ground::Ground::Rock,
+                                        Class::Wetland | Class::Mangrove => ground::Ground::Wetland,
+                                        Class::Water => return None,
+                                    })
+                                })
+                                .collect();
+                            if v.iter().any(Option::is_some) {
+                                credits.add(tm_landcover::worldcover::credit());
+                            }
+                            v
+                        }
+                        None => Vec::new(),
+                    };
+                    let background = |p: Local| -> Option<ground::Ground> {
+                        if bg.is_empty() {
+                            return None;
+                        }
+                        // Jitter by up to 3 m so the 10 m pixels do not show as squares.
+                        let h = (p.x * 0.37).sin() * 1.7 + (p.y * 0.29).cos() * 1.3;
+                        let ix = ((p.x + h - origin.x) / BG).round().clamp(0.0, (bw - 1) as f64) as usize;
+                        let iy = ((p.y - h - origin.y) / BG).round().clamp(0.0, (bh - 1) as f64) as usize;
+                        bg[iy * bw + ix]
+                    };
+                    let mut g = ground::classify(m, spec, &background);
                     tracing::debug!(ms = t0.elapsed().as_millis() as u64, "classify");
                     let mut h = loaded.heightfield;
                     if loaded.surface_model {
@@ -678,7 +745,30 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     ground::rock_on_slopes(&mut g, &h, 40.0);
                     tracing::debug!(ms = t0.elapsed().as_millis() as u64, "rock");
                     if settings.vegetation {
-                        instances = tm_geom::vegetation::place(m, &g, &h);
+                        // Measured trees (canopy height model), unless the input is a local
+                        // file set (fixtures, offline use) or the data cannot be reached.
+                        let canopy: Vec<(Local, f32)> = if args.canopy && args.dem.is_empty() {
+                            match tm_landcover::canopy::trees(cache, &bbox.buffered(settings.buffer_m)) {
+                                Ok(t) => {
+                                    if !t.is_empty() {
+                                        credits.add(tm_landcover::canopy::credit());
+                                    }
+                                    t.iter()
+                                        .map(|t| {
+                                            (projection.forward(tm_core::LatLon { lat: t.lat, lon: t.lon }), t.height)
+                                        })
+                                        .collect()
+                                }
+                                Err(e) => {
+                                    tracing::warn!(error = %e, "canopy height unavailable, trees from map areas");
+                                    Vec::new()
+                                }
+                            }
+                        } else {
+                            Vec::new()
+                        };
+                        tracing::debug!(ms = t0.elapsed().as_millis() as u64, trees = canopy.len(), "canopy trees");
+                        instances = tm_geom::vegetation::place(m, &g, &h, &canopy);
                     }
                     tracing::debug!(ms = t0.elapsed().as_millis() as u64, "vegetation placed");
                     ground_grid = Some(g);

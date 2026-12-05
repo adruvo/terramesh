@@ -32,7 +32,7 @@ crates/
   tm-cache       on-disk cache (postcard + lz4, ADR 0002), cache dir and TTL, HTTP download with resume (ureq)
   tm-osm         PBF reading (osmpbf, two-pass bbox filter), Geofabrik extract picker, optional Overpass client, multipolygon assembly
   tm-elevation   providers: Mapterhorn terrain tiles, Copernicus GLO-30, local GeoTIFF; resampling, opening and canopy removal for surface models (ADR 0014)
-  tm-landcover   ESA WorldCover COG reader
+  tm-landcover   cloud-optimised GeoTIFF range reader; canopy height trees (Meta/WRI CHMv2), ESA WorldCover (ADR 0015)
   tm-mapdata     the editable middle layer: road network graph, areas, buildings, water, trees; cleanup and conflation
   tm-geom        geometry builders: terrain, roads and junctions, buildings and roofs, straight skeleton, water, vegetation scatter
   tm-export      GLB writer, engine profiles, heightmaps, splatmaps, instance lists, manifest, credits

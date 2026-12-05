@@ -4322,6 +4322,7 @@ dependencies = [
  "tm-elevation",
  "tm-export",
  "tm-geom",
+ "tm-landcover",
  "tm-mapdata",
  "tm-osm",
  "tm-pipeline",
@@ -4515,6 +4516,14 @@ dependencies = [
 [[package]]
 name = "tm-landcover"
 version = "1.0.0"
+dependencies = [
+ "flate2",
+ "rayon",
+ "thiserror 2.0.21",
+ "tm-cache",
+ "tm-core",
+ "tracing",
+]
 
 [[package]]
 name = "tm-mapdata"

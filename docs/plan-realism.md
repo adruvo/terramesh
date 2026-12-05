@@ -1,5 +1,7 @@
 # Plan 2: realistic levels and the 1.0 debt (M11-M18)
 
+Owner, 2026-12-05: the level should match the real world with minimal differences. Real data wins over generated detail; nothing is invented where data exists.
+
 Goal: levels that look like the real place from street level and from the air, while generation stays as fast as 1.0. Every gap that 1.0 deferred is either done here or written down as a decision. Sources and reasons: [research-realism.md](research-realism.md). Structure stays as in [architecture.md](architecture.md).
 
 ## Principles
@@ -26,13 +28,14 @@ Goal: levels that look like the real place from street level and from the air, w
 - Done when: the old-town and rural fixtures use 1 m SK data, a German and a Swiss bbox work, first run on a new area is not slower than 1.0, no forest humps on GLO-30 areas.
 - Result: Mapterhorn is the default with per-area credits from its coverage index; old town at zoom 16 (0.8 m), Zurich and Munich work; first run on a new area downloads about 1-5 MB of tiles instead of a 43 MB Copernicus tile; canopy removal cuts the forest bias on GLO-30 from +12.4 m to +2.8 m. Range reads and outlier removal were dropped with reasons in ADR 0014. Screenshots `docs/screenshots/m12-*`.
 
-## M13 - Land cover, ground and forests
+## M13 - Land cover, ground and forests - done 2026-12-05 (ADR 0015)
 
-- `tm-landcover`: ESA WorldCover 10 m (COG range reads) fills areas OSM does not map.
-- Forest density and tree height from Canopy Height v2; tree species from `genus`, `leaf_type`, `leaf_cycle` and region; `natural=tree_row`.
-- Generated street trees and street lamps along urban roads by spacing rules where OSM has none.
-- Ground: soft blended materials (land-use distance field), slope rock, splatmaps for engines.
+- Trees where they really are: individual trees detected in the Meta / WRI Canopy Height Map v2 (about 1 m) with their measured height; tree species from `genus` and `leaf_type`; `natural=tree_row` as before.
+- `tm-landcover`: ESA WorldCover 10 m (COG range reads) under everything OSM does not map.
+- Ground: soft borders between natural classes, crisp edges for hard surfaces.
+- No invented objects: generated street trees and lamps were tried and dropped (they are differences from reality).
 - Done when: a poorly mapped rural bbox is not bare, forests have height variation, ground borders are soft, rural export within +10%.
+- Result: 259,000 measured trees on the rural fixture (was 129,000 random), WorldCover fills unmapped ground, soft borders. Speed: +0.4-0.6 s on 13 km2 with live data, accepted in ADR 0015 for exact tree positions (`--canopy false` restores 1.0 speed); CI fixtures +4 %. Screenshots `docs/screenshots/m13-*`.
 
 ## M14 - Facades and roofs
 

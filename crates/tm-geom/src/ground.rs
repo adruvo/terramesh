@@ -27,6 +27,21 @@ pub enum Ground {
 }
 
 impl Ground {
+    /// Vegetation and soil, whose borders are soft in reality.
+    pub fn is_natural(self) -> bool {
+        matches!(
+            self,
+            Ground::Grass
+                | Ground::Forest
+                | Ground::Meadow
+                | Ground::Farmland
+                | Ground::Scrub
+                | Ground::Sand
+                | Ground::Rock
+                | Ground::Wetland
+        )
+    }
+
     pub const ALL: [Ground; 15] = [
         Ground::Grass,
         Ground::Forest,
@@ -207,10 +222,18 @@ fn fill_band(hf: &Spec, pts: &[Local], half: f64, mut put: impl FnMut(usize, usi
     }
 }
 
-/// Rasterise areas, then roads and railways on top.
-pub fn classify(map: &MapData, spec: Spec) -> GroundGrid {
+/// Rasterise areas, then roads and railways on top. `background` gives the
+/// ground where OSM maps nothing (land cover from satellites); grass without it.
+pub fn classify(
+    map: &MapData,
+    spec: Spec,
+    background: &(dyn Fn(Local) -> Option<Ground> + Sync),
+) -> GroundGrid {
     let hf = &spec;
-    let mut data = vec![Ground::Grass; hf.nx * hf.ny];
+    let mut data: Vec<Ground> = (0..hf.nx * hf.ny)
+        .into_par_iter()
+        .map(|i| background(hf.center(i % hf.nx, i / hf.nx)).unwrap_or(Ground::Grass))
+        .collect();
     let mut prio = vec![0u8; hf.nx * hf.ny];
     let nx = hf.nx;
     let put = |g: Ground| {
@@ -313,7 +336,55 @@ pub fn chunk_texture(
         for x in 0..px {
             let ix = gx0 + x;
             let k = jitter(ix, iy, seed);
-            let c = table[g.get(ix, iy) as usize].map(|v| v * k);
+            let own = g.get(ix, iy);
+            // Soft borders: natural ground blends with natural neighbours over
+            // 2 m; hard surfaces (roads, paving, water) keep crisp edges.
+            // Only texels near a border need the blend (most do not).
+            let border = own.is_natural()
+                && [
+                    (-2i64, 0i64),
+                    (2, 0),
+                    (0, -2),
+                    (0, 2),
+                    (-2, -2),
+                    (2, 2),
+                    (-2, 2),
+                    (2, -2),
+                ]
+                .iter()
+                .any(|&(dx, dy)| {
+                    let (xx, yy) = (ix as i64 + dx, iy as i64 + dy);
+                    xx >= 0
+                        && yy >= 0
+                        && xx < g.spec.nx as i64
+                        && yy < g.spec.ny as i64
+                        && g.get(xx as usize, yy as usize) != own
+                });
+            let c = if border {
+                let mut acc = [0f32; 3];
+                let mut n = 0.0;
+                for dy in -2i64..=2 {
+                    for dx in -2i64..=2 {
+                        let (xx, yy) = (ix as i64 + dx, iy as i64 + dy);
+                        if xx < 0 || yy < 0 || xx >= g.spec.nx as i64 || yy >= g.spec.ny as i64 {
+                            continue;
+                        }
+                        let o = g.get(xx as usize, yy as usize);
+                        if !o.is_natural() {
+                            continue;
+                        }
+                        let w = 3.0 - (dx.abs().max(dy.abs()) as f32);
+                        let cc = table[o as usize];
+                        for k in 0..3 {
+                            acc[k] += cc[k] * w;
+                        }
+                        n += w;
+                    }
+                }
+                acc.map(|v| v / n * k)
+            } else {
+                table[own as usize].map(|v| v * k)
+            };
             line[x * 3..x * 3 + 3].copy_from_slice(&srgb8(c));
         }
     });
