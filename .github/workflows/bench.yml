@@ -29,9 +29,9 @@ jobs:
           fi
       - name: Run
         run: |
-          export TERRAMESH_CACHE_DIR=/tmp/tm-cache
-          bash tools/bench.sh /tmp/terramesh-head /tmp/bench-head
-          if [ -x /tmp/terramesh-base ]; then bash tools/bench.sh /tmp/terramesh-base /tmp/bench-base; else mkdir -p /tmp/bench-base; fi
+          # Separate caches: otherwise the second binary reuses the parsed extracts of the first.
+          TERRAMESH_CACHE_DIR=/tmp/tm-cache-head bash tools/bench.sh /tmp/terramesh-head /tmp/bench-head
+          if [ -x /tmp/terramesh-base ]; then TERRAMESH_CACHE_DIR=/tmp/tm-cache-base bash tools/bench.sh /tmp/terramesh-base /tmp/bench-base; else mkdir -p /tmp/bench-base; fi
       - name: Compare
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message || github.event.pull_request.title }}
