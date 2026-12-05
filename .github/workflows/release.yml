@@ -74,7 +74,7 @@ jobs:
           mkdir -p dist
           v="${TAG#v}"
           root=target; [ "${{ matrix.os }}" = macos-latest ] && root=target/universal-apple-darwin
-          find "$root/release/bundle" -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' \) -exec cp {} dist/ \;
+          find "$root/release/bundle" -type f \( -name '*.msi' -o -name '*-setup.exe' -o \( -name '*.AppImage' ! -name 'linuxdeploy*' \) -o -name '*.deb' -o -name '*.dmg' \) -exec cp {} dist/ \;
           name="terramesh-$v-${{ matrix.triple }}"
           mkdir -p "$name"
           cp crates/tm-gui/binaries/terramesh-${{ matrix.triple }}${{ matrix.ext }} "$name/terramesh${{ matrix.ext }}"
