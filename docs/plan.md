@@ -1,0 +1,147 @@
+# Implementation plan
+
+Goal: when this plan is finished, Terramesh is at least 90% of the 1.0 product, not a prototype. Structure: [architecture.md](architecture.md). Reasons and sources: [research.md](research.md).
+
+## What 1.0 means
+
+A user picks an area anywhere on Earth (map or bbox), chooses an engine, and gets in about a minute a level that imports into Godot, Unity, Unreal or Blender without manual fixes:
+
+- terrain from the best available elevation, fitted to roads and water
+- roads with widths, junctions, sidewalks, markings, bridges and tunnels
+- buildings with heights, building parts, all common roof shapes, facade textures
+- water, landuse surfaces, forests, street trees and lamps
+- collisions, engine heightmaps and splatmaps, credits
+- desktop app with map, presets, preview and progress; CLI for automation; Godot plugin
+- packages for Windows and Linux (macOS builds best effort)
+
+The plan below delivers all of that. What is left after it (the remaining 10% or less) is listed at the end.
+
+## Rules for every milestone
+
+- A milestone is done only when its acceptance list passes, docs are updated and the benchmark job shows no regression above 10% without a written reason.
+- Batch work, then test once (no full test run after every small change).
+- Every milestone ends with screenshots of the fixture areas in Godot and Blender, committed under `docs/screenshots/`.
+- Estimates are rough, for one developer with AI help, part time.
+
+## M0 - Foundation (about 1 week)
+
+- Cargo workspace with the crates from the architecture (empty where not needed yet), MIT OR Apache-2.0, NOTICE.
+- CI on GitHub Actions: fmt, clippy (deny warnings), tests on Windows and Linux.
+- Benchmark harness: `terramesh --benchmark` prints per-stage time and peak RAM; CI job runs it on fixtures and posts the comparison.
+- Fixtures: three small `.osm.pbf` clips (dense old town: Bratislava Staré Mesto; hilly suburb; rural area with forest and river) plus elevation samples, under 20 MB total, with licence notes.
+- `tm-core`: Bbox, LatLon, Projection (local transverse Mercator, f64), chunk grid, Settings, credits registry.
+- CLI skeleton: `terramesh generate --bbox ... --out ...`, `terramesh cache info|clear`.
+
+**Done when:** CI is green on both OSes, the benchmark prints a table, projection round-trip tests pass under 1 mm error over 50 km.
+
+## M1 - Data in (about 2 weeks)
+
+- `tm-cache`: cache dir, TTL, negative entries, resumable downloads, hash-keyed derived data.
+- `tm-osm`: osmpbf two-pass bbox filter with buffer; Geofabrik index download and smallest-extract picker; optional Overpass client (only with user URL); multipolygon ring assembler.
+- `tm-mapdata`: road network graph, buildings and parts, areas, waterways, point features; geometry repair with i_overlay; tag defaults loaded from `assets/styles/default.toml`.
+- Debug output: `terramesh inspect` writes MapData as GeoJSON for visual checks.
+
+**Done when:** all fixtures parse; a 25 km² area parses in under 15 s from a cached country extract (to be measured); ring assembly passes a set of broken-multipolygon cases; output is deterministic.
+
+## M2 - Terrain and first level (about 2 weeks)
+
+- `tm-elevation`: Copernicus GLO-30 COG range reads, Mapterhorn PMTiles reader with licence allowlist from `attribution.json`, AWS Terrarium fallback, local GeoTIFF; resampling; postprocess (NaN fill, outliers).
+- `tm-geom` terrain: RTIN per chunk, full-resolution borders, normals from full field, skirts option.
+- `tm-export`: own GLB writer on gltf-json types, materials, chunk nodes, manifest.json, CREDITS.txt, `asset.copyright`.
+- Ground material from landuse and WorldCover as vertex colours or a simple splat texture.
+
+**Done when:** `terramesh generate` writes a terrain GLB that imports cleanly into Godot, Unity, Unreal and Blender; no seams between chunks; first screenshots committed. **This is the first public demo.**
+
+## M3 - Buildings (about 2 weeks)
+
+- Heights from `height`, `min_height`, levels, type defaults; building parts replace outlines.
+- Wall extrusion on terrain (foundation to lowest ground point), flat roofs with earcut.
+- Facade UVs snapped to window bays, CC0 texture atlas (OSM2World-default-style subset), variants by id hash, colours and materials from tags.
+- Simple roofs without skeleton: skillion, pyramidal, gabled and hipped on rectangular footprints (ridge method).
+
+**Done when:** the old-town fixture looks like a town in all four tools; 10k buildings generate in under 5 s (to be measured); no building floats or sinks more than 0.5 m.
+
+## M4 - Roads (about 3 weeks)
+
+- Width and lane interpretation ported from osm2streets; ribbons with miter joins and arc-length UVs.
+- Junction polygons and road trimming; dual carriageway merge and short-link collapse.
+- Terrain conforming: corridors, embankments, junction heights, smoothed profiles with grade clamp.
+- Sidewalks with curbs, markings as textures, crossings and stop lines as decals.
+- Bridges (deck, sides, piers), tunnels (portals, smooth grade), layers; railways and tram tracks as simple variants.
+
+**Done when:** no road z-fighting or floating in fixtures; junction review of 50 random junctions in the old town with under 10% visibly wrong; roads follow hills without spikes.
+
+## M5 - Roofs complete (about 2 weeks)
+
+- Evaluate `geo-straight-skeleton` with property tests and fuzzing against random and real footprints; if it fails, implement Felkel-Obdrzalek ourselves (no GPL or LGPL code).
+- All Simple 3D Buildings shapes: flat, skillion, gabled, hipped, half-hipped, pyramidal, gambrel, mansard, saltbox, dome, onion, round; `roof:direction`, `roof:orientation`, roof heights and angles.
+- Fallback chain with validation and vertex-count cap; default roof shape rules by building type and size.
+
+**Done when:** fuzzing runs for 1 hour without panic; all shapes have golden tests; L-shaped gabled buildings look right (the known OSM2World failure).
+
+## M6 - Water, landuse, vegetation (about 2 weeks)
+
+- Water areas with lowered terrain and a flat surface; rivers and streams carved with monotonic beds; coastline handling.
+- Landuse and WorldCover splatmaps (grass, forest floor, rock, sand, urban, farmland).
+- Forests: deterministic scatter per chunk with occupancy rejection; tree species by leaf type and region; street trees, tree rows, lamps, a few props (benches, bins) from OSM points.
+- Instances in GLB plus `instances.json`.
+
+**Done when:** rural fixture shows forests, fields and a river that runs downhill; tree placement is identical across runs; no trees on roads or in buildings.
+
+## M7 - Engine profiles and export polish (about 2 weeks)
+
+- Profiles `godot`, `unity`, `unreal`, `blender` as in the architecture table.
+- Collisions: terrain and roads as trimesh, buildings as simplified boxes or convex hulls, named per profile.
+- Heightmaps (EXR, R16, 16-bit PNG at engine sizes) with metadata JSON; splatmaps per profile; printed import instructions (Unreal Z scale and so on).
+- Optional meshopt compression and quantisation where supported; LOD meshes where useful (far terrain).
+- Import smoke tests in CI: headless Godot and Blender load every fixture output.
+
+**Done when:** a scripted import of every fixture succeeds in Godot and Blender in CI, and manually in Unity and Unreal (documented with screenshots); Unreal `UCX_` question answered and documented.
+
+## M8 - Scale and speed (about 2 weeks)
+
+- Memory-capped chunk scheduler, streaming writes, derived-data cache (re-export without regeneration).
+- Profiling with the benchmark areas; optimise hot paths (SIMD-friendly layouts, fewer allocations, mimalloc, LTO).
+- Large-area mode: 100 km² and more without running out of memory; split output into multiple GLB files plus manifest.
+- Determinism test (byte-identical outputs) in CI.
+
+**Done when:** the speed targets from the architecture are met or the gap is explained; 100 km² finishes on a 16 GB machine; determinism test passes.
+
+## M9 - Desktop app (about 3 weeks)
+
+- Decision first (1-2 days): build the same preview in Tauri (three.js) and Bevy on the M8 large outputs, measure frame time, load time and binary size; record the decision in `docs/adr/`.
+- Map with search and area picking, area size and time estimate, presets (city block, district, landscape), engine profile, quality options, style defaults editor.
+- Progress per stage, cancel, log, summary of skipped features, open output folder.
+- 3D preview with chunk loading.
+- Settings stored per user; recent areas.
+
+**Done when:** a new user can go from start to an exported level in under 2 minutes without reading docs (tested with a person who has not seen the app); app works on Windows and Linux.
+
+## M10 - Godot plugin, packaging, docs, 1.0 release (about 2 weeks)
+
+- `tm-godot`: editor dock to pick a bbox and generate straight into the project, with collisions and MultiMesh trees set up.
+- Packages: Windows installer and portable zip, Linux AppImage; macOS build best effort; signed where free options exist.
+- Docs: README with screenshots and GIF, user guide per engine, CLI reference, data and licence page, contribution guide.
+- Example projects: one Godot scene and one Blender file built from a fixture.
+- Release checklist, changelog, version 1.0.0; switch repository to public when the owner approves.
+
+**Done when:** install from the release page and generate a level in Godot within 5 minutes on a clean machine.
+
+## Total
+
+About 25 weeks of part-time work (estimate). M2 gives the first demo, M4 the first truly useful version, M9 the full app.
+
+## The remaining 10% (after this plan, nice to have)
+
+- Overture buildings+ layer and direct national LiDAR downloaders beyond what Mapterhorn covers.
+- More facade styles per region, 3D landmark models (3DMR), road signs and traffic lights.
+- Unity LOD-group helper script and Unreal editor plugin.
+- Editing MapData in the GUI (snapping roads, fixing buildings) before generation.
+- GPU acceleration of terrain conforming and meshing if profiling shows a need.
+- Web version.
+
+## Open questions
+
+- Final project name (Terramesh is a working name).
+- Whether to publish early (after M2 or M4) to gather feedback, or at 1.0.
+- macOS support level.
