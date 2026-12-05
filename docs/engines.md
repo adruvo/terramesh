@@ -16,6 +16,24 @@ Splatmaps: `splat_0.png` RGBA = grass and meadow, forest floor, rock, paved;
 `splat_1.png` RGBA = farmland, sand, water, scrub and wetland. Row 0 is north
 in all images.
 
+## Trees and props (instancing)
+
+With `--instancing on` every tree, bush, lamp, bench and waste basket model is
+written once per file and placed by `EXT_mesh_gpu_instancing` transforms (one
+node per model and chunk, under the chunk's `vegetation` node). This makes a
+rural level about 3x smaller and its export faster (ADR 0013). The extension
+is marked optional: an importer without it shows a single copy per node, so
+`--instancing auto` (the default) turns it on only where the importer reads it:
+
+| Engine | Reads the extension | Default |
+|---|---|---|
+| Godot 4.7 | through the Terramesh plugin (`instancing.gd` builds `MultiMeshInstance3D`); natively from Godot 4.9 (PR #112866) | off; the plugin passes `on` |
+| Blender | yes | on |
+| Unity (glTFast 6.x) | yes | on |
+| Unreal 5 | no evidence | off |
+
+`instances.json` lists the same instances for engines that place their own models.
+
 ## Large areas (tiles)
 
 Levels above 576 chunks are written as `tiles/tile_X_Y.glb` (16 x 16 chunks
@@ -32,7 +50,9 @@ suffix into a `StaticBody3D` with a trimesh shape and `-colonly` into a
 collision shape without a mesh. This is checked in CI: every fixture is
 imported headless and must produce collision shapes
 (`tools/import_check/check.sh`). Loading the GLB at runtime with
-`GLTFDocument` does not process the suffixes. For Terrain3D use
+`GLTFDocument` does not process the suffixes. Levels generated with
+`--instancing on` need the plugin enabled (or its `instancing.gd` registered
+with `GLTFDocument.register_gltf_document_extension`). For Terrain3D use
 `terrain/height.exr`.
 
 ## Blender

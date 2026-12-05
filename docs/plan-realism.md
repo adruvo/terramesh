@@ -10,12 +10,13 @@ Goal: levels that look like the real place from street level and from the air, w
 - Licences: bundled assets CC0 only; data under CC BY or ODbL goes into the level credits; no raw OSM data in exports.
 - The milestone rules of [plan.md](plan.md) apply: acceptance list, docs, benchmark, Godot and Blender screenshots, ADR, commit and push.
 
-## M11 - Instancing and memory (speed) - first
+## M11 - Instancing and memory (speed) - done 2026-12-05 (ADR 0013)
 
 - Trees, bushes and lamps as one mesh per kind with `EXT_mesh_gpu_instancing` (optional), merged meshes as fallback per profile (Unreal, `--no-instancing`).
 - Godot plugin: a `GLTFDocumentExtension` that turns instanced nodes into `MultiMeshInstance3D` until Godot imports the extension natively.
 - Explain and fix the 1.1 memory rise (538 -> 727 MB on the rural fixture).
 - Done when: rural GLB at least 3x smaller, export not slower, peak memory at or below 1.0, the Godot plugin and Blender show the same trees as before, validator 0 errors.
+- Result: rural GLB 191 -> 62 MB (3.1x), export 0.62 -> 0.35 s, peak memory 727 -> 293 MB instanced and 544 MB merged (1.0: 538 MB); Godot plugin builds MultiMeshes (CI), Blender imports the instances, validator 0 errors. Screenshots `docs/screenshots/m11-*`.
 
 ## M12 - Elevation from the best source
 

@@ -10,7 +10,8 @@
 //! Sources: forests (density by area, leaf type from `leaf_type`), scrub
 //! (bushes), orchards (rows), parks and grass (sparse), `natural=tree`
 //! points, tree rows every 8 m, street lamps, benches and waste baskets.
-//! Meshes are low-poly models built here and merged per chunk with one
+//! Meshes are low-poly models built here, either merged per chunk or written
+//! once per model with `EXT_mesh_gpu_instancing` transforms, with one
 //! palette texture; `instances.json` lists every instance for engines that
 //! place their own models. See ADR 0007.
 
@@ -459,20 +460,87 @@ fn indexed(m: &Model) -> Indexed {
     out
 }
 
+const KINDS: [Kind; 6] = [
+    Kind::Broadleaf,
+    Kind::Conifer,
+    Kind::Bush,
+    Kind::StreetLamp,
+    Kind::Bench,
+    Kind::WasteBasket,
+];
+
+/// Model variant of an instance (three per kind), from its position.
+fn variant_of(i: &Instance) -> u64 {
+    ((i.x * 7.0 + i.y * 13.0).abs() as u64) % 3
+}
+
+/// One model with its variant, in glTF axes (x east, y up, z south) around its base point.
+pub type ModelKey = (Kind, u64);
+
+/// Every model as a mesh in glTF axes, for instanced export.
+pub fn model_meshes() -> BTreeMap<ModelKey, Mesh> {
+    KINDS
+        .iter()
+        .flat_map(|&k| (0..3).map(move |v| (k, v)))
+        .map(|key| {
+            let md = indexed(&model(key.0, key.1));
+            let mut m = Mesh::default();
+            for ((p, n), uv) in md.pos.iter().zip(&md.nrm).zip(&md.uv) {
+                m.positions.push([p[0] as f32, p[2] as f32, -p[1] as f32]);
+                m.normals.push([n[0] as f32, n[2] as f32, -n[1] as f32]);
+                m.uvs.push(*uv);
+            }
+            m.indices = md.idx.clone();
+            (key, m)
+        })
+        .collect()
+}
+
+/// Instance transforms of one model in one chunk, relative to the chunk origin,
+/// as glTF translation, rotation (quaternion xyzw) and uniform scale.
+#[derive(Debug, Default, Clone)]
+pub struct Placements {
+    pub translation: Vec<[f32; 3]>,
+    pub rotation: Vec<[f32; 4]>,
+    pub scale: Vec<[f32; 3]>,
+}
+
+/// Instances grouped per chunk and model, for `EXT_mesh_gpu_instancing`.
+pub fn placements(
+    instances: &[Instance],
+    grid: &ChunkGrid,
+    chunks: &[ChunkId],
+) -> BTreeMap<ChunkId, BTreeMap<ModelKey, Placements>> {
+    let wanted: std::collections::BTreeSet<ChunkId> = chunks.iter().copied().collect();
+    let mut out: BTreeMap<ChunkId, BTreeMap<ModelKey, Placements>> = BTreeMap::new();
+    for i in instances {
+        let id = grid.chunk_of(Local::new(i.x, i.y));
+        if !wanted.contains(&id) {
+            continue;
+        }
+        let o = grid.origin(id);
+        let p = out
+            .entry(id)
+            .or_default()
+            .entry((i.kind, variant_of(i)))
+            .or_default();
+        // Yaw around the model's up axis is a rotation around glTF +Y by the same angle.
+        let (s, c) = (i.yaw / 2.0).sin_cos();
+        p.translation
+            .push([(i.x - o.x) as f32, (i.z - 0.1) as f32, -(i.y - o.y) as f32]);
+        p.rotation.push([0.0, s as f32, 0.0, c as f32]);
+        p.scale.push([i.scale as f32; 3]);
+    }
+    out
+}
+
 /// Merged vegetation meshes per chunk, relative to the chunk origin.
 pub fn meshes(instances: &[Instance], grid: &ChunkGrid, chunks: &[ChunkId]) -> BTreeMap<ChunkId, Mesh> {
     let wanted: std::collections::BTreeSet<ChunkId> = chunks.iter().copied().collect();
-    let models: BTreeMap<(Kind, u64), Indexed> = [
-        Kind::Broadleaf,
-        Kind::Conifer,
-        Kind::Bush,
-        Kind::StreetLamp,
-        Kind::Bench,
-        Kind::WasteBasket,
-    ]
-    .iter()
-    .flat_map(|&k| (0..3).map(move |v| ((k, v), indexed(&model(k, v)))))
-    .collect();
+    let models: BTreeMap<ModelKey, Indexed> = KINDS
+        .iter()
+        .flat_map(|&k| (0..3).map(move |v| ((k, v), indexed(&model(k, v)))))
+        .collect();
     let mut by_chunk: BTreeMap<ChunkId, Vec<&Instance>> = BTreeMap::new();
     for i in instances {
         let id = grid.chunk_of(Local::new(i.x, i.y));
@@ -484,10 +552,21 @@ pub fn meshes(instances: &[Instance], grid: &ChunkGrid, chunks: &[ChunkId]) -> B
         .into_par_iter()
         .map(|(id, list)| {
             let o = grid.origin(id);
-            let mut m = Mesh::default();
+            // Exact sizes up front: growing by doubling held up to twice the
+            // memory of the largest chunks (ADR 0012, rural peak 538 -> 727 MB).
+            let (nv, ni) = list.iter().fold((0, 0), |(v, k), i| {
+                let md = &models[&(i.kind, variant_of(i))];
+                (v + md.pos.len(), k + md.idx.len())
+            });
+            let mut m = Mesh {
+                positions: Vec::with_capacity(nv),
+                normals: Vec::with_capacity(nv),
+                uvs: Vec::with_capacity(nv),
+                indices: Vec::with_capacity(ni),
+                ..Mesh::default()
+            };
             for i in list {
-                let variant = ((i.x * 7.0 + i.y * 13.0).abs() as u64) % 3;
-                let md = &models[&(i.kind, variant)];
+                let md = &models[&(i.kind, variant_of(i))];
                 let (s, c) = i.yaw.sin_cos();
                 let base = m.positions.len() as u32;
                 // Model (x east, y north, z up) to glTF (x, z, -y): a proper rotation, winding kept.
@@ -519,6 +598,36 @@ mod tests {
             (v * PALETTE_SIZE as f32) as usize,
         );
         assert_eq!(&img[(y * PALETTE_SIZE + x) * 3..][..3], &PALETTE[9]);
+    }
+
+    #[test]
+    fn instances_match_merged_mesh() {
+        let grid = ChunkGrid::new(256.0);
+        let inst = [Instance {
+            kind: Kind::Broadleaf,
+            x: 300.0,
+            y: 40.0,
+            z: 12.0,
+            yaw: 0.7,
+            scale: 1.3,
+        }];
+        let id = grid.chunk_of(Local::new(300.0, 40.0));
+        let merged = &meshes(&inst, &grid, &[id])[&id];
+        let pl = &placements(&inst, &grid, &[id])[&id];
+        let (key, p) = pl.iter().next().unwrap();
+        let model = &model_meshes()[key];
+        let (t, r, s) = (p.translation[0], p.rotation[0], p.scale[0][0]);
+        for (a, b) in model.positions.iter().zip(&merged.positions) {
+            // q * v for a rotation around +Y: x' = x cos + z sin, z' = -x sin + z cos.
+            let ang = 2.0 * r[1].atan2(r[3]);
+            let (sn, cs) = ang.sin_cos();
+            let x = a[0] * cs + a[2] * sn;
+            let z = -a[0] * sn + a[2] * cs;
+            let got = [x * s + t[0], a[1] * s + t[1], z * s + t[2]];
+            for k in 0..3 {
+                assert!((got[k] - b[k]).abs() < 1e-3, "{got:?} vs {b:?}");
+            }
+        }
     }
 
     #[test]

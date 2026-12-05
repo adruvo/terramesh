@@ -5,6 +5,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `--instancing auto|on|off`: trees and props as `EXT_mesh_gpu_instancing` instances (ADR 0013);
+  rural levels about 3x smaller, faster export, less memory. The Godot plugin imports them as
+  MultiMeshes.
+
 ### Changed
 - Realism pass 1 (ADR 0012): PBR facade, roof and road textures with normal and roughness maps,
   daylight scene in the Godot plugin (AgX, SSAO, SSIL, fog), Central European palettes,

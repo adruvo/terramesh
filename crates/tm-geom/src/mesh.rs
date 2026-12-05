@@ -15,6 +15,15 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// Bytes this mesh takes in a GLB buffer (f32 attributes, u32 indices at most).
+    pub fn glb_bytes(&self) -> usize {
+        self.positions.len() * 12
+            + self.normals.len() * 12
+            + self.colors.len() * 12
+            + self.uvs.len() * 8
+            + self.indices.len() * 4
+    }
+
     pub fn triangle_count(&self) -> usize {
         self.indices.len() / 3
     }

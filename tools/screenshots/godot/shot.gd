@@ -21,6 +21,11 @@ func _ready() -> void:
 	# Optional: move this many times closer to the centre (close-ups for realism checks).
 	var zoom := float(args[6]) if args.size() > 6 else 1.0
 
+	# Same importer extension as the Godot plugin: instanced trees become MultiMeshes.
+	var ext_path := ProjectSettings.globalize_path("res://").path_join("../../../examples/godot/addons/terramesh/instancing.gd").simplify_path()
+	var ext_script = load(ext_path)
+	if ext_script is GDScript and ext_script.can_instantiate():
+		GLTFDocument.register_gltf_document_extension(ext_script.new())
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
 	var err := doc.append_from_file(in_path, state)

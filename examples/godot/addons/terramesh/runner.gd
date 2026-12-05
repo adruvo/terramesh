@@ -47,7 +47,8 @@ func is_running() -> bool:
 
 ## Start generating into `out_dir` (an absolute path). Returns false if the CLI could not start.
 func start(bbox_text: String, out_dir: String, quality: String) -> bool:
-	var args := PackedStringArray(["generate", "--progress", "--profile", "godot",
+	# Trees and props as GPU instances: instancing.gd turns them into MultiMeshes.
+	var args := PackedStringArray(["generate", "--progress", "--profile", "godot", "--instancing", "on",
 		"--bbox", bbox_text, "--quality", quality, "--out", out_dir])
 	var info := OS.execute_with_pipe(cli_path(), args, true)
 	if info.is_empty():

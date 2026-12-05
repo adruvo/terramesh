@@ -73,6 +73,7 @@ pub struct GlbBuilder {
     roots: Vec<usize>,
     images: Vec<Value>,
     textures: Vec<Value>,
+    extensions_used: std::collections::BTreeSet<&'static str>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -84,6 +85,12 @@ pub enum ExportError {
 impl GlbBuilder {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Reserve the binary buffer up front, so it is not reallocated (and held
+    /// twice) while it grows to hundreds of megabytes.
+    pub fn reserve(&mut self, bytes: usize) {
+        self.bin.reserve(bytes);
     }
 
     fn view(&mut self, bytes: &[u8], target: Option<u32>, stride: Option<usize>) -> usize {
@@ -103,6 +110,15 @@ impl GlbBuilder {
     }
 
     fn vec_accessor<const N: usize>(&mut self, data: &[[f32; N]], with_bounds: bool) -> usize {
+        self.vec_accessor_in(data, with_bounds, Some(ARRAY_BUFFER))
+    }
+
+    fn vec_accessor_in<const N: usize>(
+        &mut self,
+        data: &[[f32; N]],
+        with_bounds: bool,
+        target: Option<u32>,
+    ) -> usize {
         let mut bytes = Vec::with_capacity(data.len() * N * 4);
         let mut lo = [f32::MAX; N];
         let mut hi = [f32::MIN; N];
@@ -113,7 +129,7 @@ impl GlbBuilder {
                 hi[k] = hi[k].max(v[k]);
             }
         }
-        let view = self.view(&bytes, Some(ARRAY_BUFFER), None);
+        let view = self.view(&bytes, target, None);
         let ty = match N {
             2 => "VEC2",
             3 => "VEC3",
@@ -272,6 +288,28 @@ impl GlbBuilder {
         id
     }
 
+    /// Add a node drawing `mesh` once per instance with `EXT_mesh_gpu_instancing`
+    /// (marked optional: loaders without it show a single copy at the node).
+    pub fn add_instanced_node(
+        &mut self,
+        name: &str,
+        mesh: usize,
+        translation: &[[f32; 3]],
+        rotation: &[[f32; 4]],
+        scale: &[[f32; 3]],
+        parent: Option<usize>,
+    ) -> usize {
+        let t = self.vec_accessor_in(translation, false, None);
+        let r = self.vec_accessor_in(rotation, false, None);
+        let s = self.vec_accessor_in(scale, false, None);
+        let id = self.add_node(name, Some(mesh), [0.0; 3], parent);
+        self.nodes[id]["extensions"] = json!({"EXT_mesh_gpu_instancing": {
+            "attributes": {"TRANSLATION": t, "ROTATION": r, "SCALE": s}
+        }});
+        self.extensions_used.insert("EXT_mesh_gpu_instancing");
+        id
+    }
+
     fn json_chunk(&self, generator: &str, copyright: &str) -> Vec<u8> {
         let mut doc = json!({
             "asset": {"version": "2.0", "generator": generator, "copyright": copyright},
@@ -285,6 +323,9 @@ impl GlbBuilder {
             doc["accessors"] = json!(self.accessors);
             doc["bufferViews"] = json!(self.views);
             doc["buffers"] = json!([{"byteLength": self.bin.len()}]);
+        }
+        if !self.extensions_used.is_empty() {
+            doc["extensionsUsed"] = json!(self.extensions_used);
         }
         if !self.textures.is_empty() {
             doc["images"] = json!(self.images);

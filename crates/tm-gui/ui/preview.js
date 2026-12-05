@@ -49,15 +49,18 @@ function isCollision(o) {
   return /colonly|_collision|^UCX_/.test(o.name) || /colonly|_collision/.test(o.parent?.name || '');
 }
 
-/// Merge every mesh that shares a material; per-chunk ground stays separate.
+/// Merge every mesh that shares a material; per-chunk ground and instanced
+/// meshes stay separate.
 function merged(gltfScene) {
   const out = new THREE.Group();
   gltfScene.updateMatrixWorld(true);
   const groups = new Map();
   gltfScene.traverse((o) => {
     if (!o.isMesh || isCollision(o)) return;
-    if (/_ground$/.test(o.material.name)) {
-      const m = new THREE.Mesh(o.geometry, o.material);
+    // EXT_mesh_gpu_instancing trees (unity and blender profiles) stay instanced: one call each.
+    if (o.isInstancedMesh || /_ground$/.test(o.material.name)) {
+      const m = o.isInstancedMesh ? new THREE.InstancedMesh(o.geometry, o.material, o.count) : new THREE.Mesh(o.geometry, o.material);
+      if (o.isInstancedMesh) m.instanceMatrix = o.instanceMatrix;
       m.matrixAutoUpdate = false;
       m.matrix.copy(o.matrixWorld);
       out.add(m);

@@ -118,6 +118,28 @@ struct GenerateArgs {
     /// Print progress events as JSON lines on stdout (used by the desktop app).
     #[arg(long)]
     progress: bool,
+    /// Trees and props as GPU instances (EXT_mesh_gpu_instancing): auto, on, off.
+    /// auto = on for unity and blender (their importers support it), off for
+    /// godot (the Godot plugin turns it on and builds MultiMeshes) and unreal.
+    #[arg(long, default_value = "auto")]
+    instancing: Instancing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Instancing {
+    Auto,
+    On,
+    Off,
+}
+
+impl Instancing {
+    fn enabled(self, profile: Profile) -> bool {
+        match self {
+            Instancing::On => true,
+            Instancing::Off => false,
+            Instancing::Auto => matches!(profile, Profile::Unity | Profile::Blender),
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -664,6 +686,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         instances: &instances,
                         buildings: settings.buildings,
                         profile: settings.profile,
+                        instancing: args.instancing.enabled(settings.profile),
                     };
                     let n = args
                         .tile_chunks

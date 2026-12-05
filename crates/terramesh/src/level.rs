@@ -38,6 +38,8 @@ pub struct Inputs<'a> {
     pub instances: &'a [vegetation::Instance],
     pub buildings: bool,
     pub profile: Profile,
+    /// Write trees and props once per model with `EXT_mesh_gpu_instancing`.
+    pub instancing: bool,
 }
 
 /// Meshes of one tile.
@@ -48,6 +50,7 @@ pub struct Parts {
     pub roads: BTreeMap<ChunkId, Vec<(road::RoadMat, Mesh)>>,
     pub water: BTreeMap<ChunkId, Mesh>,
     pub vegetation: BTreeMap<ChunkId, Mesh>,
+    pub instanced: BTreeMap<ChunkId, BTreeMap<vegetation::ModelKey, vegetation::Placements>>,
     pub collision: BTreeMap<ChunkId, Vec<Mesh>>,
     pub buildings: BTreeMap<ChunkId, Vec<(building::MatKey, Mesh)>>,
 }
@@ -88,7 +91,11 @@ impl Inputs<'_> {
             p.water = water::meshes(self.map, areas, wp, idx, grid, ids);
         }
         tracing::debug!(ms = t0.elapsed().as_millis() as u64, "water");
-        p.vegetation = vegetation::meshes(self.instances, grid, ids);
+        if self.instancing {
+            p.instanced = vegetation::placements(self.instances, grid, ids);
+        } else {
+            p.vegetation = vegetation::meshes(self.instances, grid, ids);
+        }
         tracing::debug!(ms = t0.elapsed().as_millis() as u64, "vegetation");
         if self.buildings && self.profile != Profile::Blender {
             p.collision = building::collision_boxes(&self.map.buildings, h, grid, ids);
@@ -113,9 +120,38 @@ pub fn write(
     copyright: &str,
 ) -> Result<Vec<(serde_json::Value, Counts)>> {
     let mut glb = GlbBuilder::new();
+    // Geometry plus ground textures (PNG is never larger than raw RGB plus a little).
+    let tex = (tex_px as usize).pow(2) * 3 + 1024;
+    let mesh_bytes: usize = p.terrain.iter().map(|(m, _)| m.glb_bytes() + tex).sum::<usize>()
+        + p.roads
+            .values()
+            .flatten()
+            .map(|(_, m)| m.glb_bytes())
+            .sum::<usize>()
+        + p.water.values().map(Mesh::glb_bytes).sum::<usize>()
+        + p.vegetation.values().map(Mesh::glb_bytes).sum::<usize>()
+        + p.collision.values().flatten().map(Mesh::glb_bytes).sum::<usize>()
+        + p.buildings
+            .values()
+            .flatten()
+            .map(|(_, m)| m.glb_bytes())
+            .sum::<usize>()
+        + p.instanced
+            .values()
+            .flat_map(|g| g.values())
+            .map(|pl| pl.translation.len() * 40)
+            .sum::<usize>();
+    glb.reserve(mesh_bytes + (4 << 20));
     let mut mats = Materials::default();
     let root = glb.add_node("terramesh_level", None, [0.0; 3], None);
     let mut out = Vec::new();
+    // Instanced models: each mesh written once per file, shared by every chunk.
+    let models = if p.instanced.is_empty() {
+        BTreeMap::new()
+    } else {
+        vegetation::model_meshes()
+    };
+    let mut model_ids: BTreeMap<vegetation::ModelKey, Option<usize>> = BTreeMap::new();
     for (id, (mesh, tex)) in p.ids.iter().zip(&p.terrain) {
         let o = grid.origin(*id);
         let name = format!("chunk_{}_{}", id.x, id.y);
@@ -178,6 +214,21 @@ pub fn write(
             let mat = mats.vegetation(&mut glb);
             let m = glb.add_mesh(&format!("{name}_vegetation"), vm, mat);
             glb.add_node("vegetation", m, [0.0; 3], Some(node));
+        }
+        if let Some(groups) = p.instanced.get(id) {
+            let mat = mats.vegetation(&mut glb);
+            let parent = glb.add_node("vegetation", None, [0.0; 3], Some(node));
+            for (key, pl) in groups {
+                let model = &models[key];
+                let mid = *model_ids.entry(*key).or_insert_with(|| {
+                    glb.add_mesh(&format!("{:?}_{}", key.0, key.1).to_lowercase(), model, mat)
+                });
+                if let Some(mid) = mid {
+                    c.vegetation += model.triangle_count() * pl.translation.len();
+                    let n = format!("{:?}_{}", key.0, key.1).to_lowercase();
+                    glb.add_instanced_node(&n, mid, &pl.translation, &pl.rotation, &pl.scale, Some(parent));
+                }
+            }
         }
         if let Some(parts) = p.buildings.get(id) {
             let list: Vec<(&Mesh, usize)> = parts.iter().map(|(k, m)| (m, mats.get(&mut glb, *k))).collect();
