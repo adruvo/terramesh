@@ -320,8 +320,8 @@ pub fn conform(hf: &mut Heightfield, corridors: &[Corridor]) {
             if seg.y0 > seg.y1 || seg.x0 > seg.x1 {
                 continue;
             }
-            for band in seg.y0 / BAND..=seg.y1 / BAND {
-                buckets[band].push(Seg { ..seg });
+            for bucket in &mut buckets[seg.y0 / BAND..=seg.y1 / BAND] {
+                bucket.push(Seg { ..seg });
             }
         }
     }
