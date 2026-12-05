@@ -56,6 +56,7 @@ const KEYS: &[&str] = &[
     "power",
     "place",
     "species",
+    "start_date",
     "genus",
     "crossing",
     "direction",

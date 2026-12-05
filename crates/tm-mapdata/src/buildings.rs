@@ -100,6 +100,18 @@ pub struct Building {
     pub outline: Polygon<f64>,
     /// What gets rendered: the parts if there are any, otherwise the outline.
     pub masses: Vec<Mass>,
+    /// A shop or similar business is mapped in or on it: ground floor shop front.
+    #[serde(default)]
+    pub shopfront: bool,
+    /// Year of construction from `start_date` (first four digits), if tagged.
+    #[serde(default)]
+    pub year: Option<i32>,
+}
+
+fn year_of(t: &Tags) -> Option<i32> {
+    let s = t.get("start_date")?;
+    let d: String = s.chars().skip_while(|c| !c.is_ascii_digit()).take(4).collect();
+    (d.len() == 4).then(|| d.parse().ok()).flatten()
 }
 
 /// Defaults a part inherits from its building when it has no own tags.
@@ -339,6 +351,8 @@ pub fn build(polys: &[PolyFeature], style: &Style, stats: &mut Stats) -> Vec<Bui
                 kind: kind.to_string(),
                 outline: f.polygon.clone(),
                 masses,
+                shopfront: crate::areas::is_shop(&f.tags),
+                year: year_of(&f.tags),
             }
         })
         .collect();
@@ -351,6 +365,8 @@ pub fn build(polys: &[PolyFeature], style: &Style, stats: &mut Stats) -> Vec<Bui
         out.push(Building {
             osm_id: p.osm_id,
             kind: kind.to_string(),
+            shopfront: false,
+            year: year_of(&p.tags),
             outline: p.polygon.clone(),
             masses: vec![resolve(
                 p.osm_id,

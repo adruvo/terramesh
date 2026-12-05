@@ -1,6 +1,6 @@
 # Loads a GLB at runtime (GLTFDocument, no editor import), lights it, frames a camera on the
 # combined mesh AABB from the south-east and saves one PNG, then quits.
-# User args (after "--"): <in.glb> <out.png> [width] [height] [pitch_deg] [yaw_deg] [zoom]
+# User args (after "--"): <in.glb> <out.png> [width] [height] [pitch_deg] [yaw_deg] [zoom] [east_m north_m]
 # Godot is Y-up like glTF; -Z is north, +X is east. yaw is a compass bearing (135 = south-east).
 extends Node
 
@@ -90,6 +90,9 @@ func _ready() -> void:
 	if zoom > 1.0:
 		var target := box.get_center()
 		target.y = box.position.y + box.size.y * 0.15
+		# Optional look-at offset from the centre in metres (east, north).
+		if args.size() > 8:
+			target += Vector3(float(args[7]), 0.0, -float(args[8]))
 		dist /= zoom
 		cam_pos = target - fwd * dist
 

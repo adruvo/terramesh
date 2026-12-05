@@ -324,6 +324,8 @@ pub enum PointKind {
     Bollard,
     Fountain,
     Peak,
+    /// A shop, restaurant, bank... on a node: its building gets a shop front.
+    Shop,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -363,7 +365,33 @@ fn point_kind(t: &Tags) -> Option<PointKind> {
     if t.is("barrier", "bollard") {
         return Some(PointKind::Bollard);
     }
+    if is_shop(t) {
+        return Some(PointKind::Shop);
+    }
     None
+}
+
+/// Tags of a business with a street front (shop window on the ground floor).
+pub fn is_shop(t: &Tags) -> bool {
+    if t.get("shop").is_some_and(|v| v != "no" && v != "vacant") {
+        return true;
+    }
+    matches!(
+        t.get("amenity"),
+        Some(
+            "restaurant"
+                | "cafe"
+                | "bar"
+                | "pub"
+                | "fast_food"
+                | "bank"
+                | "pharmacy"
+                | "ice_cream"
+                | "post_office"
+                | "bureau_de_change"
+                | "travel_agency"
+        )
+    )
 }
 
 pub fn build_points(osm: &OsmData, proj: &Projection) -> Vec<Point> {

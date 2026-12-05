@@ -352,6 +352,10 @@ impl Materials {
             MatKey::Facade(FacadeStyle::Stone, c) => ("facade_stone", c, tx::Kind::FacadeStone),
             MatKey::Roof(RoofStyle::Tiles, c) => ("roof_tiles", c, tx::Kind::RoofTiles),
             MatKey::Roof(RoofStyle::Flat, c) => ("roof_flat", c, tx::Kind::RoofFlat),
+            MatKey::Facade(FacadeStyle::Shop, c) => ("facade_shop", c, tx::Kind::FacadeShop),
+            MatKey::Facade(FacadeStyle::Panel, c) => ("facade_panel", c, tx::Kind::FacadePanel),
+            MatKey::Roof(RoofStyle::Metal, c) => ("roof_metal", c, tx::Kind::RoofMetal),
+            MatKey::Roof(RoofStyle::Slate, c) => ("roof_slate", c, tx::Kind::RoofSlate),
         };
         let set = self.texture_set(glb, name, kind);
         let lin = colour.map(|v| {

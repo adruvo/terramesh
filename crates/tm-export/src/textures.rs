@@ -23,8 +23,12 @@ pub enum Kind {
     FacadeCommercial,
     FacadeIndustrial,
     FacadeStone,
+    FacadeShop,
+    FacadePanel,
     RoofTiles,
     RoofFlat,
+    RoofMetal,
+    RoofSlate,
     Asphalt,
     Lanes,
     Paving,
@@ -35,13 +39,17 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 17] = [
         Kind::FacadeResidential,
         Kind::FacadeCommercial,
         Kind::FacadeIndustrial,
         Kind::FacadeStone,
+        Kind::FacadeShop,
+        Kind::FacadePanel,
         Kind::RoofTiles,
         Kind::RoofFlat,
+        Kind::RoofMetal,
+        Kind::RoofSlate,
         Kind::Asphalt,
         Kind::Lanes,
         Kind::Paving,
@@ -71,7 +79,7 @@ pub struct Cached {
 }
 
 fn cache(kind: Kind) -> &'static OnceLock<Cached> {
-    static CACHE: [OnceLock<Cached>; 13] = [const { OnceLock::new() }; 13];
+    static CACHE: [OnceLock<Cached>; 17] = [const { OnceLock::new() }; 17];
     &CACHE[Kind::ALL.iter().position(|k| *k == kind).expect("kind is listed")]
 }
 
@@ -153,8 +161,27 @@ pub fn generate(kind: Kind) -> PbrSet {
             sill: true,
             seed: 4,
         }),
+        Kind::FacadeShop => shopfront(),
+        Kind::FacadePanel => facade(&Facade {
+            // Prefabricated concrete panels (1960-1990 estates): a joint grid at the
+            // bay and storey borders, a wide window with a single transom.
+            wall_kind: Wall::Prefab,
+            win: (0.2, 0.8, 0.3, 0.72),
+            glass: [0.25, 0.3, 0.35],
+            wall: 0.9,
+            frame: 0.93,
+            surround: 2.0,
+            sash: 4.0,
+            mullion: 3.0,
+            cols: 3,
+            transom: Some(0.35),
+            sill: true,
+            seed: 5,
+        }),
         Kind::RoofTiles => roof_tiles(),
         Kind::RoofFlat => roof_flat(),
+        Kind::RoofMetal => roof_metal(),
+        Kind::RoofSlate => roof_slate(),
         Kind::Asphalt => asphalt(false),
         Kind::Lanes => asphalt(true),
         Kind::Paving => paving(),
@@ -350,6 +377,7 @@ enum Wall {
     Plaster,
     Stone,
     Panels,
+    Prefab,
 }
 
 /// One window bay by one storey: wall, raised surround, recessed window with
@@ -396,6 +424,13 @@ fn wall_px(fd: &Facade, x: usize, y: usize, grain: f32) -> Px {
                 0.86 + grain * 0.08,
             )
             .blend(Px::new([0.74; 3], -0.012, 0.95), line(d - 0.5, 1.0))
+        }
+        Wall::Prefab => {
+            // Panel joints on the texture border (bay and storey), slightly darker.
+            let d = x.min(SIZE - 1 - x).min(y).min(SIZE - 1 - y) as f32 + 0.5;
+            let tone = blotch * 0.05;
+            Px::new([fd.wall + grain * 0.025 + tone; 3], grain * 0.001, 0.92)
+                .blend(Px::new([0.62; 3], -0.012, 0.95), line(d - 0.5, 1.5))
         }
         Wall::Panels => {
             // Corrugation every 16 px (20 cm) and a panel seam every 64 px.
@@ -472,6 +507,67 @@ fn roof_tiles() -> PbrSet {
             .blend(Px::new([0.66; 3], -0.002, 0.85), gap)
     });
     finish(&px, &Finish::square(4.0, 8.0))
+}
+
+/// Standing-seam sheet metal, seams every 50 cm (32 px) along the slope.
+/// Near white and partly metallic: the material colour (grey, green copper) tints it.
+fn roof_metal() -> PbrSet {
+    let px = layers(|x, y| {
+        let g = vnoise(x, y, 4, 61) - 0.5;
+        let streak = vnoise(x, y / 16, 2, 62) - 0.5;
+        let d = (x % 32).min(32 - x % 32) as f32;
+        let mut p = Px::new([0.86 + g * 0.04 + streak * 0.05; 3], g * 0.0004, 0.42 + g * 0.1);
+        p.m = 0.55;
+        p.blend(Px::new([0.9; 3], 0.03, 0.35), line(d, 1.0))
+    });
+    finish(&px, &Finish::square(4.0, 4.0))
+}
+
+/// Natural slate: small overlapping plates 20 cm wide, 16 cm exposed, dark.
+fn roof_slate() -> PbrSet {
+    let px = layers(|x, y| {
+        let row = y / 10;
+        let in_row = ((y % 10) as f32 + 0.5) / 10.0;
+        let sx = x + (row % 2) * 6;
+        let col = (sx / 13) % 20;
+        let fx = ((sx % 13) as f32 + 0.5) / 13.0;
+        let tone = (hash(col as u64, row as u64, 71) - 0.5) * 0.12;
+        let grain = vnoise(x, y, 2, 72) - 0.5;
+        let gap = line(fx.min(1.0 - fx) * 13.0, 0.0) * 0.5;
+        Px::new(
+            [0.8 + tone + grain * 0.04; 3],
+            in_row * 0.008 + grain * 0.0005,
+            0.62 + grain * 0.1,
+        )
+        .blend(Px::new([0.6; 3], -0.002, 0.8), gap)
+    });
+    finish(&px, &Finish::square(4.0, 8.0))
+}
+
+/// Ground-floor shop bay (one bay by one storey): a fascia band for the sign,
+/// a large shop window over a low plinth, frames in dark metal.
+fn shopfront() -> PbrSet {
+    let s = SIZE as f32;
+    let px = layers(|x, y| {
+        let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+        let grain = vnoise(x, y, 4, 81) - 0.5;
+        // Wall (tinted by the building colour) at the pillars and the fascia.
+        let mut p = Px::new([0.92 + grain * 0.03; 3], grain * 0.0015, 0.9);
+        let fascia = rect(fx, fy, (0.0, s, 0.1 * s, 0.24 * s), 1.0);
+        p = p.blend(Px::new([0.3 + grain * 0.02; 3], 0.02, 0.5), fascia);
+        let (x0, x1, y0, y1) = (0.07 * s, 0.93 * s, 0.28 * s, 0.9 * s);
+        let frame = rect(fx, fy, (x0, x1, y0, y1), 1.0);
+        p = p.blend(Px::new([0.22; 3], -0.03, 0.45), frame);
+        let glass = rect(fx, fy, (x0 + 5.0, x1 - 5.0, y0 + 5.0, y1 - 5.0), 1.0)
+            .min(1.0 - line((fx - s * 0.5).abs(), 2.0));
+        let t = ((fy - y0) / (y1 - y0)).clamp(0.0, 1.0);
+        // Shop interiors are lit: a little lighter and warmer than upper windows.
+        let k = 1.25 - t * 0.35;
+        p = p.blend(Px::new([0.3 * k, 0.33 * k, 0.36 * k], -0.08, 0.06), glass);
+        let plinth = rect(fx, fy, (0.0, s, 0.9 * s, s), 1.0);
+        p.blend(Px::new([0.55 + grain * 0.03; 3], 0.01, 0.85), plinth)
+    });
+    finish(&px, &Finish::rect(3.2, 3.0, 4.0))
 }
 
 fn roof_flat() -> PbrSet {

@@ -26,12 +26,29 @@ pub enum FacadeStyle {
     Commercial,
     Industrial,
     Stone,
+    /// Ground floor with a shop window (a shop is mapped in the building).
+    Shop,
+    /// Prefabricated concrete panel blocks (1955-1995 estates).
+    Panel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RoofStyle {
     Flat,
     Tiles,
+    /// Sheet metal (`roof:material` metal, tin, copper, zinc...).
+    Metal,
+    Slate,
+}
+
+fn roof_style(shape_flat: bool, material: Option<&str>) -> RoofStyle {
+    match material {
+        Some("metal" | "tin" | "copper" | "zinc" | "steel" | "aluminium" | "metal_sheet") => RoofStyle::Metal,
+        Some("slate") => RoofStyle::Slate,
+        Some("roof_tiles" | "tiles" | "tile" | "clay" | "concrete_tiles") if !shape_flat => RoofStyle::Tiles,
+        _ if shape_flat => RoofStyle::Flat,
+        _ => RoofStyle::Tiles,
+    }
 }
 
 /// Material of a mesh part: style plus an sRGB tint.
@@ -92,6 +109,16 @@ const PLASTER: [[u8; 3]; 8] = [
     [226, 204, 182],
 ];
 // Terracotta, dark red, anthracite, brown and weathered clay tiles.
+/// Light greys and pastels of renovated panel blocks.
+const PANEL: [[u8; 3]; 6] = [
+    [214, 212, 204],
+    [226, 214, 186],
+    [206, 214, 206],
+    [222, 200, 180],
+    [200, 206, 214],
+    [230, 222, 206],
+];
+
 const ROOF_TILES: [[u8; 3]; 5] = [
     [150, 72, 52],
     [122, 60, 46],
@@ -111,7 +138,19 @@ fn quantise(c: [u8; 3]) -> [u8; 3] {
     c.map(|v| (v & 0xF8) | 4)
 }
 
-fn facade_style(kind: &str, material: Option<&str>) -> FacadeStyle {
+fn facade_style(kind: &str, material: Option<&str>, levels: Option<f64>, year: Option<i32>) -> FacadeStyle {
+    if matches!(material, Some("panel" | "concrete_panel" | "prefabricated")) {
+        return FacadeStyle::Panel;
+    }
+    // Tall blocks of flats from the panel era; the year rules out older or newer ones
+    // when it is tagged.
+    if matches!(kind, "apartments" | "residential" | "dormitory")
+        && levels.unwrap_or(0.0) >= 7.0
+        && year.is_none_or(|y| (1955..=1995).contains(&y))
+        && material.is_none_or(|m| m == "concrete")
+    {
+        return FacadeStyle::Panel;
+    }
     if matches!(
         material,
         Some("stone") | Some("brick") | Some("sandstone") | Some("limestone")
@@ -340,18 +379,18 @@ pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(Ma
     }
     let seed = hash(b.osm_id);
     for m in &b.masses {
-        let (walls, roof) = mass_meshes(m, ground, origin);
-        let style = facade_style(&b.kind, m.material.as_deref());
+        // A shop front on the lowest storey of masses that stand on the ground.
+        let shop_h = (b.shopfront && m.base < 0.5 && m.wall_top - m.base >= 5.0)
+            .then(|| (m.wall_top - m.base) / ((m.wall_top - m.base) / STOREY_M).round().max(1.0));
+        let (walls, shop, roof) = mass_meshes_split(m, ground, origin, shop_h);
+        let style = facade_style(&b.kind, m.material.as_deref(), m.levels, b.year);
         let wall_colour = m.colour.as_deref().and_then(parse_colour).unwrap_or(match style {
             FacadeStyle::Industrial => [196, 194, 188],
             FacadeStyle::Stone => [206, 196, 176],
+            FacadeStyle::Panel => PANEL[(seed % PANEL.len() as u64) as usize],
             _ => PLASTER[(seed % PLASTER.len() as u64) as usize],
         });
-        let roof_style = if m.roof.shape == RoofShape::Flat {
-            RoofStyle::Flat
-        } else {
-            RoofStyle::Tiles
-        };
+        let roof_style = roof_style(m.roof.shape == RoofShape::Flat, m.roof.material.as_deref());
         let roof_colour = m
             .roof
             .colour
@@ -360,7 +399,11 @@ pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(Ma
             .unwrap_or(match roof_style {
                 RoofStyle::Flat => [118, 116, 112],
                 RoofStyle::Tiles => ROOF_TILES[((seed >> 8) % ROOF_TILES.len() as u64) as usize],
+                RoofStyle::Metal if m.roof.material.as_deref() == Some("copper") => [96, 150, 128],
+                RoofStyle::Metal => [150, 153, 156],
+                RoofStyle::Slate => [84, 88, 96],
             });
+        put(MatKey::Facade(FacadeStyle::Shop, quantise(wall_colour)), shop);
         put(MatKey::Facade(style, quantise(wall_colour)), walls);
         put(MatKey::Roof(roof_style, quantise(roof_colour)), roof);
     }
@@ -406,6 +449,13 @@ fn built_roof(m: &Mass) -> Option<crate::roof::RoofGeom> {
 }
 
 pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
+    let (walls, _, roof) = mass_meshes_split(m, ground, origin, None);
+    (walls, roof)
+}
+
+/// Like [`mass_meshes`], with the walls below `split` metres above the mass base
+/// returned separately (the ground floor), as (upper walls, ground floor, roof).
+pub fn mass_meshes_split(m: &Mass, ground: f64, origin: Local, split: Option<f64>) -> (Mesh, Mesh, Mesh) {
     let built = built_roof(m);
     let frame = if built.is_some() {
         RoofFrame {
@@ -440,6 +490,8 @@ pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
     };
 
     let mut walls = Mesh::default();
+    let mut lower = Mesh::default();
+    let split_h = split.map(|s| ground + m.base + s);
     let rings = std::iter::once(m.footprint.exterior()).chain(m.footprint.interiors());
     for ring in rings {
         for w in ring.0.windows(2) {
@@ -475,7 +527,24 @@ pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
                     gl(p1.x, p1.y, h1, origin),
                     gl(p0.x, p0.y, h0, origin),
                 ];
-                let uv = [[u0, v(bottom)], [u1, v(bottom)], [u1, v(h1)], [u0, v(h0)]];
+                // Ground floor band, if any, when the wall rises well above it.
+                let lo = match split_h {
+                    Some(s) if s < h0.min(h1) - 0.5 => {
+                        let g = [q[0], q[1], gl(p1.x, p1.y, s, origin), gl(p0.x, p0.y, s, origin)];
+                        let guv = [[u0, v(bottom)], [u1, v(bottom)], [u1, v(s)], [u0, v(s)]];
+                        lower.push_tri([g[0], g[1], g[2]], [guv[0], guv[1], guv[2]], outward);
+                        lower.push_tri([g[0], g[2], g[3]], [guv[0], guv[2], guv[3]], outward);
+                        Some(s)
+                    }
+                    _ => None,
+                };
+                let (q, uv) = match lo {
+                    Some(s) => (
+                        [gl(p0.x, p0.y, s, origin), gl(p1.x, p1.y, s, origin), q[2], q[3]],
+                        [[u0, v(s)], [u1, v(s)], [u1, v(h1)], [u0, v(h0)]],
+                    ),
+                    None => (q, [[u0, v(bottom)], [u1, v(bottom)], [u1, v(h1)], [u0, v(h0)]]),
+                };
                 walls.push_tri([q[0], q[1], q[2]], [uv[0], uv[1], uv[2]], outward);
                 walls.push_tri([q[0], q[2], q[3]], [uv[0], uv[2], uv[3]], outward);
             }
@@ -497,7 +566,7 @@ pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
             let uv = uv.map(|q| [(q[0] / ROOF_TILE_M) as f32, (-q[1] / ROOF_TILE_M) as f32]);
             roof.push_tri(pos, uv, [0.0, 1.0, 0.0]);
         }
-        return (walls, roof);
+        return (walls, lower, roof);
     }
     let fp = MultiPolygon::new(vec![m.footprint.clone()]);
     let pieces: Vec<Polygon<f64>> = if frame.shape == RoofShape::Flat {
@@ -522,7 +591,7 @@ pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
             roof.push_tri([a.0, b.0, c.0], [a.1, b.1, c.1], [0.0, 1.0, 0.0]);
         }
     }
-    (walls, roof)
+    (walls, lower, roof)
 }
 
 /// Chunk a building belongs to (that of an interior point of its outline),
@@ -760,6 +829,8 @@ mod tests {
             kind: "house".into(),
             outline: mass(RoofShape::Flat, 0.0).footprint,
             masses: vec![mass(RoofShape::Gabled, 3.0)],
+            shopfront: false,
+            year: None,
         };
         let parts = building_meshes(&b, &hf, Local::new(0.0, 0.0));
         let walls = &parts

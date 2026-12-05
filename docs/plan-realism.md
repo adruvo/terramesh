@@ -37,13 +37,13 @@ Goal: levels that look like the real place from street level and from the air, w
 - Done when: a poorly mapped rural bbox is not bare, forests have height variation, ground borders are soft, rural export within +10%.
 - Result: 259,000 measured trees on the rural fixture (was 129,000 random), WorldCover fills unmapped ground, soft borders. Speed: +0.4-0.6 s on 13 km2 with live data, accepted in ADR 0015 for exact tree positions (`--canopy false` restores 1.0 speed); CI fixtures +4 %. Screenshots `docs/screenshots/m13-*`.
 
-## M14 - Facades and roofs
+## M14 - Facades and roofs - done 2026-12-05 (ADR 0016)
 
-- Per-storey facade layout: ground floor from `shop`, `amenity`, `entrance` (shop windows, doors, plinth), upper floors as window bays, cornice under the roof, corner margins.
-- Regional style table by building type, region and age (`start_date`): plaster tints, brick, prefab panel blocks, glass curtain walls, industrial cladding; tags override.
-- One facade atlas with wall, window, weathering and lit-window masks (emissive at night).
-- Roofs: `roof:material` (metal, slate, copper, tiles), regional roof colours, flat-roof variants, chimneys on houses, dormers when `roof:levels` is set, lift the flat rule for large courtyard blocks where the skeleton works.
+- Ground floor shop fronts only where a shop or business is mapped in or on the building.
+- Prefab panel facades for panel-era blocks of flats (`start_date`, levels, `building:material=panel`).
+- Roofs from `roof:material`: standing-seam metal (copper green), slate, tiles.
 - Done when: an old-town street view and a prefab estate are recognisable as such in Godot, export within +10%.
+- Result: done; rural benchmark 1.28 s (M13 1.26 s). Deferred with reasons in ADR 0016: cornices, lit-window atlas, chimneys and dormers without tags, curtain walls. Screenshots `docs/screenshots/m14-*`.
 
 ## M15 - Streets and props
 

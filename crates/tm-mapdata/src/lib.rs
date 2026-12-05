@@ -85,7 +85,7 @@ pub fn build(osm: &OsmData, bbox: Bbox, buffer_m: f64, style: &Style) -> MapData
     let work = clip::rect(&projection, &bbox.buffered(buffer_m));
     let polygons = clip::polygons(areas::collect_polygons(osm, &projection, &mut stats), work);
     let roads = clip::roads(roads::build(osm, &projection, style, &mut stats), &work);
-    let buildings = buildings::build(&polygons, style, &mut stats);
+    let mut buildings = buildings::build(&polygons, style, &mut stats);
     let area_list = areas::build_areas(&polygons);
     let lines = areas::build_lines(osm, &projection, style)
         .into_iter()
@@ -96,6 +96,7 @@ pub fn build(osm: &OsmData, bbox: Bbox, buffer_m: f64, style: &Style) -> MapData
         })
         .collect();
     let points = areas::build_points(osm, &projection);
+    mark_shopfronts(&mut buildings, &points);
     let m = MapData {
         bbox,
         projection,
@@ -108,4 +109,50 @@ pub fn build(osm: &OsmData, bbox: Bbox, buffer_m: f64, style: &Style) -> MapData
     };
     tracing::info!(summary = %m.summary(), "mapdata built");
     m
+}
+
+/// Buildings with a mapped shop inside or within 1.5 m of the outline (shops
+/// are often tagged on the entrance node) get a shop front on the ground floor.
+fn mark_shopfronts(buildings: &mut [Building], points: &[Point]) {
+    use geo::{BoundingRect, Contains, Distance, Euclidean};
+    let shops: Vec<geo::Point<f64>> = points
+        .iter()
+        .filter(|p| p.kind == PointKind::Shop)
+        .map(|p| geo::Point::new(p.pos.x, p.pos.y))
+        .collect();
+    if shops.is_empty() {
+        return;
+    }
+    // A coarse grid of shops so each building only tests its neighbours.
+    const CELL: f64 = 50.0;
+    let mut grid: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
+    for (i, s) in shops.iter().enumerate() {
+        grid.entry(((s.x() / CELL).floor() as i64, (s.y() / CELL).floor() as i64))
+            .or_default()
+            .push(i);
+    }
+    for b in buildings.iter_mut().filter(|b| !b.shopfront) {
+        let Some(r) = b.outline.bounding_rect() else {
+            continue;
+        };
+        let (x0, y0) = (
+            ((r.min().x - 2.0) / CELL).floor() as i64,
+            ((r.min().y - 2.0) / CELL).floor() as i64,
+        );
+        let (x1, y1) = (
+            ((r.max().x + 2.0) / CELL).floor() as i64,
+            ((r.max().y + 2.0) / CELL).floor() as i64,
+        );
+        'found: for gx in x0..=x1 {
+            for gy in y0..=y1 {
+                for &i in grid.get(&(gx, gy)).map(Vec::as_slice).unwrap_or(&[]) {
+                    let s = shops[i];
+                    if b.outline.contains(&s) || Euclidean.distance(b.outline.exterior(), &s) < 1.5 {
+                        b.shopfront = true;
+                        break 'found;
+                    }
+                }
+            }
+        }
+    }
 }
