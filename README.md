@@ -4,6 +4,18 @@ Turn any real place into a game-ready 3D level.
 
 Terramesh reads OpenStreetMap and elevation data for an area you choose and generates terrain, roads, buildings, water and vegetation, exported as glTF for Godot, Unity, Unreal and Blender.
 
-Status: planning. See [docs/architecture.md](docs/architecture.md) and [docs/plan.md](docs/plan.md).
+Status: early development (milestone M1 of [docs/plan.md](docs/plan.md)). Architecture: [docs/architecture.md](docs/architecture.md).
+
+## Build
+
+```
+cargo build --release
+target/release/terramesh generate --bbox 17.100,48.138,17.118,48.150 --out out/old-town --benchmark
+target/release/terramesh cache info
+```
+
+## Licence
+
+Code: MIT OR Apache-2.0, at your option. Generated levels contain third-party data; every export writes a `CREDITS.txt` with the required attributions.
 
 Map data © OpenStreetMap contributors (ODbL).

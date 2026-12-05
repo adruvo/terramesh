@@ -1,0 +1,16 @@
+[package]
+name = "tm-cache"
+description = "Terramesh: on-disk cache and downloads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+dirs.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

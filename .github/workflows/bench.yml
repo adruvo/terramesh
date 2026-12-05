@@ -1,0 +1,42 @@
+name: Benchmark
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build head
+        run: cargo build --release -p terramesh && cp target/release/terramesh /tmp/terramesh-head
+      - name: Build base
+        run: |
+          base=${{ github.event.pull_request.base.sha || 'HEAD~1' }}
+          git worktree add /tmp/base "$base"
+          if [ -f /tmp/base/Cargo.toml ] && cargo build --release -p terramesh --manifest-path /tmp/base/Cargo.toml --target-dir /tmp/base-target; then
+            cp /tmp/base-target/release/terramesh /tmp/terramesh-base
+          fi
+      - name: Run
+        run: |
+          export TERRAMESH_CACHE_DIR=/tmp/tm-cache
+          bash tools/bench.sh /tmp/terramesh-head /tmp/bench-head
+          if [ -x /tmp/terramesh-base ]; then bash tools/bench.sh /tmp/terramesh-base /tmp/bench-base; else mkdir -p /tmp/bench-base; fi
+      - name: Compare
+        run: |
+          echo "## Benchmark" >> "$GITHUB_STEP_SUMMARY"
+          python3 tools/bench_compare.py /tmp/bench-base /tmp/bench-head --fail-above 10 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench
+          path: /tmp/bench-head/*.json

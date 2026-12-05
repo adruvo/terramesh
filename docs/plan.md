@@ -23,7 +23,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 - Every milestone ends with screenshots of the fixture areas in Godot and Blender, committed under `docs/screenshots/`.
 - Estimates are rough, for one developer with AI help, part time.
 
-## M0 - Foundation (about 1 week)
+## M0 - Foundation (about 1 week) - done 2026-12-05
 
 - Cargo workspace with the crates from the architecture (empty where not needed yet), MIT OR Apache-2.0, NOTICE.
 - CI on GitHub Actions: fmt, clippy (deny warnings), tests on Windows, Linux and macOS (Apple Silicon runner; Intel Mac covered by a cross-build check). While the repository is private, macOS minutes count ten times against the free Actions quota, so the macOS job runs on main and weekly, not on every push; after going public in M10 it runs on every PR.
