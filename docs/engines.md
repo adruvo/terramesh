@@ -7,9 +7,9 @@ Choose the target with `--profile godot|unity|unreal|blender` (default `godot`).
 
 | Profile | Collision in `level.glb` | Terrain files |
 |---|---|---|
-| `godot` | `terrain-col` (static trimesh), `buildings-colonly` (boxes) | `height.exr` (metres), `height.r16`, splats |
-| `unity` | `<chunk>_collision` meshes (boxes) | `height.r16` at `2^n + 1`, splats as alphamaps |
-| `unreal` | `UCX_<chunk>_buildings_NN` convex boxes | `height.png` 16-bit at Landscape sizes, splats, Z scale |
+| `godot` | `terrain-col` (static trimesh), `buildings-colonly` (convex parts) | `height.exr` (metres), `height.r16`, splats |
+| `unity` | `<chunk>_collision` meshes (convex parts) | `height.r16` at `2^n + 1`, splats as alphamaps |
+| `unreal` | `UCX_<chunk>_buildings_NN` convex parts | `height.png` 16-bit at Landscape sizes, splats, Z scale |
 | `blender` | none | `height.exr` (metres) |
 
 Splatmaps: `splat_0.png` RGBA = grass and meadow, forest floor, rock, paved;
@@ -74,7 +74,7 @@ nodes follow the FBX convention for convex collision of the mesh with the
 same name. Whether Interchange's glTF path attaches them is not reliable:
 forum reports say custom collision is dropped with *Import Into Level* and
 in packaged builds, and Epic tracks a difference between the legacy and the
-Interchange handling of `UCX_` (UE-239476). If the boxes do not attach,
+Interchange handling of `UCX_` (UE-239476). If the convex parts do not attach,
 delete the `UCX_` actors and set *Collision Complexity* to *Use Complex
 Collision As Simple* on the building meshes. For Landscape import
 `terrain/height.png` with the X, Y, Z scale printed in `IMPORT.txt`

@@ -22,6 +22,8 @@ follow [Semantic Versioning](https://semver.org/).
   signals and bollards, all only where mapped (ADR 0017).
 - Sea from `natural=coastline`, rippled water material, dry beds for intermittent streams (ADR 0018).
 - Bundled CC0 photo materials (ambientCG) for roads, paving, gravel, concrete and roofs, `--textures cc0|procedural` (ADR 0019).
+- Building collision as convex parts per mass instead of one box (correct L/U shapes and courtyards, and faster).
+- Golden snapshot test of the old-town fixture.
 
 ### Changed
 - Realism pass 1 (ADR 0012): PBR facade, roof and road textures with normal and roughness maps,

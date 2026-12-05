@@ -550,7 +550,7 @@ fn import_text(profile: Profile, metas: &[tm_export::heightmap::Meta]) -> String
             "Unity: import level.glb with glTFast. `<chunk>_collision` nodes hold building collision boxes: add a MeshCollider to them and disable their renderer. For Unity Terrain import terrain/height.r16 (Byte order: Windows, depth 16 bit) with the size and height below; splat_0/1.png are alphamaps.\n"
         }
         Profile::Unreal => {
-            "Unreal 5: import level.glb (Interchange). `UCX_<mesh>_NN` nodes are convex collision boxes for the building mesh of the same chunk (verify they attach; see docs/engines.md). For Landscape import terrain/height.png with the scale below.\n"
+            "Unreal 5: import level.glb (Interchange). `UCX_<mesh>_NN` nodes are convex collision parts for the building mesh of the same chunk (verify they attach; see docs/engines.md). For Landscape import terrain/height.png with the scale below.\n"
         }
         Profile::Blender => {
             "Blender: File > Import > glTF 2.0. terrain/height.exr holds heights in metres for displacement.\n"

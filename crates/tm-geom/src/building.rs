@@ -686,60 +686,170 @@ pub fn collision_boxes(
     out
 }
 
-/// One oriented box per mass of a building, relative to the chunk origin `o`.
+/// Convex collision parts per mass of a building, relative to the chunk origin `o`:
+/// the footprint (courtyards included) cut into convex pieces, each a prism from
+/// 0.3 m below the lowest ground to the top of the roof. Masses that would need
+/// more than [`MAX_PARTS`] pieces fall back to one oriented box.
 fn building_boxes(b: &Building, hf: &Heightfield, o: Local) -> Vec<Mesh> {
     let mut out = Vec::new();
-    {
-        let ground = b
-            .outline
-            .exterior()
-            .0
-            .iter()
-            .map(|c| hf.sample(Local::new(c.x, c.y)) as f64)
-            .fold(f64::MAX, f64::min);
-        for m in &b.masses {
-            let Some(r) = m.footprint.exterior().minimum_rotated_rect() else {
-                continue;
-            };
-            let c: Vec<Coord<f64>> = r.exterior().0.iter().take(4).copied().collect();
-            if c.len() < 4 {
-                continue;
+    let ground = b
+        .outline
+        .exterior()
+        .0
+        .iter()
+        .map(|c| hf.sample(Local::new(c.x, c.y)) as f64)
+        .fold(f64::MAX, f64::min);
+    for m in &b.masses {
+        let (z0, z1) = (ground - 0.3 + m.base.max(0.0), ground + m.total_height());
+        let pieces = match convex_parts(&m.footprint) {
+            Some(p) if p.len() <= MAX_PARTS => p,
+            _ => match m.footprint.exterior().minimum_rotated_rect() {
+                Some(r) => vec![r.exterior().0.iter().take(4).copied().collect()],
+                None => continue,
+            },
+        };
+        for ring in pieces {
+            if ring.len() >= 3 {
+                out.push(prism_mesh(&ring, z0, z1, o));
             }
-            let (z0, z1) = (ground - 0.3 + m.base.max(0.0), ground + m.total_height());
-            let p = |k: usize, z: f64| gl(c[k].x, c[k].y, z, o);
-            let mut mesh = Mesh::default();
-            let mid = [
-                ((c[0].x + c[2].x) / 2.0 - o.x) as f32,
-                ((z0 + z1) / 2.0) as f32,
-                -((c[0].y + c[2].y) / 2.0 - o.y) as f32,
-            ];
-            let tri = |mesh: &mut Mesh, a: [f32; 3], b: [f32; 3], d: [f32; 3]| {
-                let cen = [
-                    (a[0] + b[0] + d[0]) / 3.0,
-                    (a[1] + b[1] + d[1]) / 3.0,
-                    (a[2] + b[2] + d[2]) / 3.0,
-                ];
-                let out = [cen[0] - mid[0], cen[1] - mid[1], cen[2] - mid[2]];
-                mesh.push_tri([a, b, d], [[0.0; 2]; 3], out);
-            };
-            for k in 0..4 {
-                let n = (k + 1) % 4;
-                tri(&mut mesh, p(k, z0), p(n, z0), p(n, z1));
-                tri(&mut mesh, p(k, z0), p(n, z1), p(k, z1));
-            }
-            tri(&mut mesh, p(0, z1), p(1, z1), p(2, z1));
-            tri(&mut mesh, p(0, z1), p(2, z1), p(3, z1));
-            tri(&mut mesh, p(0, z0), p(2, z0), p(1, z0));
-            tri(&mut mesh, p(0, z0), p(3, z0), p(2, z0));
-            out.push(mesh);
         }
     }
     out
 }
 
+/// Most convex pieces per mass before falling back to a box.
+const MAX_PARTS: usize = 24;
+
+fn cross(a: Coord<f64>, b: Coord<f64>, c: Coord<f64>) -> f64 {
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+fn is_convex(ring: &[Coord<f64>]) -> bool {
+    let n = ring.len();
+    (0..n).all(|i| cross(ring[i], ring[(i + 1) % n], ring[(i + 2) % n]) >= -1e-6)
+}
+
+/// Counter-clockwise convex pieces of a polygon: an ear-cut triangulation whose
+/// triangles are merged across shared edges while the result stays convex
+/// (Hertel-Mehlhorn style, greedy).
+pub fn convex_parts(poly: &Polygon<f64>) -> Option<Vec<Vec<Coord<f64>>>> {
+    use geo::TriangulateEarcut;
+    let tri = poly.earcut_triangulation();
+    let v: Vec<Coord<f64>> = tri.vertices.iter().map(|&[x, y]| Coord { x, y }).collect();
+    if tri.triangle_indices.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<Vec<usize>> = tri
+        .triangle_indices
+        .chunks(3)
+        .map(|t| {
+            let mut r = vec![t[0], t[1], t[2]];
+            if cross(v[r[0]], v[r[1]], v[r[2]]) < 0.0 {
+                r.swap(1, 2);
+            }
+            r
+        })
+        .collect();
+    let mut merged = true;
+    while merged {
+        merged = false;
+        'outer: for i in 0..parts.len() {
+            for j in (i + 1)..parts.len() {
+                if let Some(r) = merge(&parts[i], &parts[j]) {
+                    let pts: Vec<Coord<f64>> = r.iter().map(|&k| v[k]).collect();
+                    if is_convex(&pts) {
+                        parts[i] = r;
+                        parts.swap_remove(j);
+                        merged = true;
+                        break 'outer;
+                    }
+                }
+            }
+        }
+    }
+    Some(
+        parts
+            .into_iter()
+            .map(|r| r.into_iter().map(|k| v[k]).collect())
+            .collect(),
+    )
+}
+
+/// Join two counter-clockwise rings that share an edge (u -> v in `a`, v -> u in `b`).
+fn merge(a: &[usize], b: &[usize]) -> Option<Vec<usize>> {
+    let (na, nb) = (a.len(), b.len());
+    for i in 0..na {
+        let (u, w) = (a[i], a[(i + 1) % na]);
+        for j in 0..nb {
+            if b[j] == w && b[(j + 1) % nb] == u {
+                // a from w round to u, then b from u (exclusive) round to w (exclusive).
+                let mut r: Vec<usize> = (0..na).map(|k| a[(i + 1 + k) % na]).collect();
+                r.extend((1..nb - 1).map(|k| b[(j + 1 + k) % nb]));
+                return Some(r);
+            }
+        }
+    }
+    None
+}
+
+/// A closed prism over a convex ring between heights `z0` and `z1`.
+fn prism_mesh(c: &[Coord<f64>], z0: f64, z1: f64, o: Local) -> Mesh {
+    let n = c.len();
+    let (cx, cy) = (
+        c.iter().map(|p| p.x).sum::<f64>() / n as f64,
+        c.iter().map(|p| p.y).sum::<f64>() / n as f64,
+    );
+    let mid = [(cx - o.x) as f32, ((z0 + z1) / 2.0) as f32, -(cy - o.y) as f32];
+    let p = |k: usize, z: f64| gl(c[k].x, c[k].y, z, o);
+    let mut mesh = Mesh::default();
+    let tri = |mesh: &mut Mesh, a: [f32; 3], b: [f32; 3], d: [f32; 3]| {
+        let cen = [
+            (a[0] + b[0] + d[0]) / 3.0,
+            (a[1] + b[1] + d[1]) / 3.0,
+            (a[2] + b[2] + d[2]) / 3.0,
+        ];
+        let out = [cen[0] - mid[0], cen[1] - mid[1], cen[2] - mid[2]];
+        mesh.push_tri([a, b, d], [[0.0; 2]; 3], out);
+    };
+    for k in 0..n {
+        let m = (k + 1) % n;
+        tri(&mut mesh, p(k, z0), p(m, z0), p(m, z1));
+        tri(&mut mesh, p(k, z0), p(m, z1), p(k, z1));
+    }
+    for k in 1..n - 1 {
+        tri(&mut mesh, p(0, z1), p(k, z1), p(k + 1, z1));
+        tri(&mut mesh, p(0, z0), p(k + 1, z0), p(k, z0));
+    }
+    mesh
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l_shape_splits_into_two_convex_parts() {
+        let l = Polygon::new(
+            LineString::from(vec![
+                (0.0, 0.0),
+                (20.0, 0.0),
+                (20.0, 8.0),
+                (8.0, 8.0),
+                (8.0, 20.0),
+                (0.0, 20.0),
+                (0.0, 0.0),
+            ]),
+            vec![],
+        );
+        let parts = convex_parts(&l).unwrap();
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert!(parts.iter().all(|r| is_convex(r)));
+        let area: f64 = parts
+            .iter()
+            .map(|r| Polygon::new(LineString::from(r.clone()), vec![]).unsigned_area())
+            .sum();
+        assert!((area - 256.0).abs() < 1e-6);
+    }
     use geo::polygon;
     use tm_mapdata::Roof;
 

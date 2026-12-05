@@ -33,14 +33,15 @@ crates/
   tm-osm         PBF reading (osmpbf, two-pass bbox filter), Geofabrik extract picker, optional Overpass client, multipolygon assembly
   tm-elevation   providers: Mapterhorn terrain tiles, Copernicus GLO-30, local GeoTIFF; resampling, opening and canopy removal for surface models (ADR 0014)
   tm-landcover   cloud-optimised GeoTIFF range reader; canopy height trees (Meta/WRI CHMv2), ESA WorldCover (ADR 0015)
-  tm-mapdata     the editable middle layer: road network graph, areas, buildings, water, trees; cleanup and conflation
+  tm-mapdata     the editable middle layer: road network graph, areas, buildings, water, trees, sea from coastlines (ADR 0018); cleanup and conflation
   tm-geom        geometry builders: terrain, roads and junctions, buildings and roofs, straight skeleton, water, vegetation scatter
-  tm-export      GLB writer, engine profiles, heightmaps, splatmaps, instance lists, manifest, credits
+  tm-export      GLB writer (EXT_mesh_gpu_instancing, ADR 0013), procedural textures and the bundled CC0 photo set (assets/cc0, ADR 0019), heightmaps, splatmaps, manifest
   tm-pipeline    orchestration: stages, chunk scheduling, memory cap, progress events, benchmark timings
   terramesh      the CLI binary (clap)
   tm-gui         desktop app (Tauri 2), runs the CLI and previews the result
-  tm-godot       later (M10): Godot editor plugin (gdext, MPL-2.0 isolated here)
-assets/          CC0 textures and models (OSM2World-default-style subset), material definitions
+examples/godot/addons/terramesh   Godot editor plugin in GDScript; it runs the CLI and imports the result (ADR 0011)
+styles/          regional style tables (TOML)
+tools/           screenshots, determinism check, import checks, benchmark compare, CC0 asset builder
 fixtures/        small test areas (.osm.pbf clips and elevation samples) for tests and benchmarks
 docs/
 ```
@@ -119,10 +120,10 @@ Missing tags are the normal case (only about 5% of buildings have a height). Def
 |---|---|---|---|---|
 | `godot` | plain GLB, no compression | shared meshes + instances.json | `-col` / `-colonly` suffixes | EXR + R16 for Terrain3D |
 | `unity` | GLB, optional meshopt | EXT_mesh_gpu_instancing | separate collider meshes | RAW 16-bit 2^n+1 + alphamaps |
-| `unreal` | GLB | shared meshes + instances.json | `UCX_` (to be verified with Interchange) | 16-bit PNG at Landscape sizes + printed Z scale |
+| `unreal` | GLB | shared meshes + instances.json | `UCX_` convex parts per mass (Interchange attach not yet verified) | 16-bit PNG at Landscape sizes + printed Z scale |
 | `blender` | GLB, optional meshopt | EXT_mesh_gpu_instancing | none | EXR |
 
-Every export writes `CREDITS.txt` and fills `asset.copyright` in each GLB with the sources actually used (OSM, Copernicus, Mapterhorn sources from its coverage index, WorldCover, Overture).
+Every export writes `CREDITS.txt` and fills `asset.copyright` in each GLB with the sources actually used (OSM, Mapterhorn sources from its coverage index, Copernicus, Meta/WRI canopy heights, ESA WorldCover).
 
 ## Caching
 

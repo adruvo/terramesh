@@ -59,4 +59,4 @@ Screenshots are made with `tools/screenshots` (Godot and Blender, scripted).
 
 Code: MIT OR Apache-2.0, at your option. Generated levels contain third-party data; every export writes a `CREDITS.txt` with the required attributions.
 
-Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 (© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA).
+Map data © OpenStreetMap contributors (ODbL). Elevation from Mapterhorn (national terrain models, credited per area) or Copernicus DEM GLO-30; tree positions and heights from the Meta/WRI Canopy Height Map v2 and land cover from ESA WorldCover (both CC BY 4.0). Bundled photo materials are CC0 from ambientCG. The exact sources of a level are in its `CREDITS.txt`; see [docs/data-and-licences.md](docs/data-and-licences.md).
