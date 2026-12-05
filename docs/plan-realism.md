@@ -1,0 +1,80 @@
+# Plan 2: realistic levels and the 1.0 debt (M11-M18)
+
+Goal: levels that look like the real place from street level and from the air, while generation stays as fast as 1.0. Every gap that 1.0 deferred is either done here or written down as a decision. Sources and reasons: [research-realism.md](research-realism.md). Structure stays as in [architecture.md](architecture.md).
+
+## Principles
+
+- Speed first: a milestone may not slow down the benchmark fixtures by more than 10% without an ADR. Detail goes into textures, atlases and instancing first, geometry last.
+- Tags win, defaults decide: under 0.4% of buildings carry colour or material tags, so the look comes from regional defaults by building type, with a deterministic hash of the OSM id for variety.
+- Every engine keeps working: new glTF extensions are optional and every profile has a fallback.
+- Licences: bundled assets CC0 only; data under CC BY or ODbL goes into the level credits; no raw OSM data in exports.
+- The milestone rules of [plan.md](plan.md) apply: acceptance list, docs, benchmark, Godot and Blender screenshots, ADR, commit and push.
+
+## M11 - Instancing and memory (speed) - first
+
+- Trees, bushes and lamps as one mesh per kind with `EXT_mesh_gpu_instancing` (optional), merged meshes as fallback per profile (Unreal, `--no-instancing`).
+- Godot plugin: a `GLTFDocumentExtension` that turns instanced nodes into `MultiMeshInstance3D` until Godot imports the extension natively.
+- Explain and fix the 1.1 memory rise (538 -> 727 MB on the rural fixture).
+- Done when: rural GLB at least 3x smaller, export not slower, peak memory at or below 1.0, the Godot plugin and Blender show the same trees as before, validator 0 errors.
+
+## M12 - Elevation from the best source
+
+- Mapterhorn as the default elevation provider (Terrarium WebP tiles, anonymous), credits built per level from its `attribution.json`; GLO-30 and local GeoTIFF stay; AWS Terrarium as fallback.
+- Copernicus range reads instead of whole 43 MB tiles; outlier removal.
+- Canopy removal on 30 m data: lower the surface under forests (OSM woods and land cover) by the canopy height.
+- Done when: the old-town and rural fixtures use 1 m SK data, a German and a Swiss bbox work, first run on a new area is not slower than 1.0, no forest humps on GLO-30 areas.
+
+## M13 - Land cover, ground and forests
+
+- `tm-landcover`: ESA WorldCover 10 m (COG range reads) fills areas OSM does not map.
+- Forest density and tree height from Canopy Height v2; tree species from `genus`, `leaf_type`, `leaf_cycle` and region; `natural=tree_row`.
+- Generated street trees and street lamps along urban roads by spacing rules where OSM has none.
+- Ground: soft blended materials (land-use distance field), slope rock, splatmaps for engines.
+- Done when: a poorly mapped rural bbox is not bare, forests have height variation, ground borders are soft, rural export within +10%.
+
+## M14 - Facades and roofs
+
+- Per-storey facade layout: ground floor from `shop`, `amenity`, `entrance` (shop windows, doors, plinth), upper floors as window bays, cornice under the roof, corner margins.
+- Regional style table by building type, region and age (`start_date`): plaster tints, brick, prefab panel blocks, glass curtain walls, industrial cladding; tags override.
+- One facade atlas with wall, window, weathering and lit-window masks (emissive at night).
+- Roofs: `roof:material` (metal, slate, copper, tiles), regional roof colours, flat-roof variants, chimneys on houses, dormers when `roof:levels` is set, lift the flat rule for large courtyard blocks where the skeleton works.
+- Done when: an old-town street view and a prefab estate are recognisable as such in Godot, export within +10%.
+
+## M15 - Streets and props
+
+- Road markings: zebra crossings from `highway=crossing` and `crossing:markings`, stop lines at signals, lane lines from `lanes`/`lanes:forward`/`backward`, turn arrows from `turn:lanes`; raised curbs.
+- Dual carriageway merge and better junction shapes (review cases #29 and #43); tunnels with portals.
+- Barriers as geometry: walls, fences, hedges, city walls, retaining walls, guard rails.
+- Instanced street furniture: traffic signals, benches, bollards, bus stops, waste baskets, fountains; power lines in the countryside.
+- Done when: the 50-junction review has no new errors and fixes the two open cases, crossings and fences are visible in the fixtures.
+
+## M16 - Water and coast
+
+- `natural=coastline` to sea polygons per chunk; sea at sea level with a shore.
+- Water material with normal map, depth tint and transparency per profile; `intermittent` streams as dry beds.
+- Done when: a coastal bbox (e.g. Split or Nice) has sea, lakes and rivers look like water in Godot and Blender.
+
+## M17 - CC0 materials and compression
+
+- Curated CC0 set (ambientCG and similar): 8-12 materials at 1K plus 3-5 tree models, stored as KTX2, encoded once at build time; procedural textures stay as `--textures procedural` and fallback.
+- Opt-in `--compress meshopt|draco` per profile; LODs as sibling nodes with engine naming.
+- Done when: close-ups clearly better than M14, bundled set under 10 MB, generation not slower.
+
+## M18 - Engine checks, quality debt, release 2.0
+
+- Open the fixtures in Unity (glTFast) and Unreal 5 (both free), verify materials, instancing fallback, `UCX_` collision; Terrain3D import.
+- Collision as convex parts instead of one box per mass.
+- Golden snapshot tests of manifest and mesh statistics, property tests for ring assembly.
+- Docs: architecture.md without the old gdext plugin and with the real providers, README, CHANGELOG, engines.md.
+- Release 2.0 through the existing release workflow and install test.
+- Done when: all four engines are verified with screenshots, CI green on three platforms, release published (after the owner agrees).
+
+## Order and size
+
+M11 first (it frees size and memory for everything after it), then M12 and M13 (terrain and land), M14 and M15 (city), M16, M17, M18. Rough size: M11 S, M12 M, M13 M, M14 L, M15 L, M16 M, M17 M, M18 M.
+
+## Optional, only on request
+
+- Orthophoto ground tint for SK, NL, AT (CC BY 4.0), off by default.
+- Overture building heights for buildings without `height` or `building:levels`.
+- 3DMR landmark models, road signs, Unreal editor plugin, web version.

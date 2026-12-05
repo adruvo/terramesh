@@ -3,6 +3,13 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/), versions
 follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Realism pass 1 (ADR 0012): PBR facade, roof and road textures with normal and roughness maps,
+  daylight scene in the Godot plugin (AgX, SSAO, SSIL, fog), Central European palettes,
+  4 m road texture tiles with 25 cm setts, rounder trees at the same triangle count.
+
 ## [1.0.0] - 2026-12-05
 
 First release.

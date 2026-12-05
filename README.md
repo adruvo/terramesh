@@ -6,9 +6,9 @@ Terramesh reads OpenStreetMap and elevation data for an area you choose and gene
 
 ![Bratislava old town, generated in about a second](docs/screenshots/orbit.gif)
 
-Version 1.0 release candidate: command line, desktop app and Godot plugin. [Install](docs/install.md) ·
+Version 1.0: command line, desktop app and Godot plugin. [Install](docs/install.md) ·
 [CLI reference](docs/cli.md) · [Engines](docs/engines.md) · [Data and licences](docs/data-and-licences.md) ·
-[Architecture](docs/architecture.md) · [Plan](docs/plan.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Architecture](docs/architecture.md) · [Plan](docs/plan.md) · [Realism plan](docs/plan-realism.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## Install
 

@@ -142,6 +142,10 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 About 25 weeks of part-time work (estimate). M2 gives the first demo, M4 the first truly useful version, M9 the full app.
 
+## After 1.0
+
+The next phase (realistic levels and the 1.0 debt, M11-M18) is in [plan-realism.md](plan-realism.md).
+
 ## The remaining 10% (after this plan, nice to have)
 
 - Overture buildings+ layer and direct national LiDAR downloaders beyond what Mapterhorn covers.
