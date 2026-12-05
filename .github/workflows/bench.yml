@@ -33,9 +33,20 @@ jobs:
           bash tools/bench.sh /tmp/terramesh-head /tmp/bench-head
           if [ -x /tmp/terramesh-base ]; then bash tools/bench.sh /tmp/terramesh-base /tmp/bench-base; else mkdir -p /tmp/bench-base; fi
       - name: Compare
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message || github.event.pull_request.title }}
         run: |
           echo "## Benchmark" >> "$GITHUB_STEP_SUMMARY"
-          python3 tools/bench_compare.py /tmp/bench-base /tmp/bench-head --fail-above 10 | tee -a "$GITHUB_STEP_SUMMARY"
+          # A regression with a written reason ("[bench-accept: reason]" in the commit
+          # message or PR title, plus an ADR) is reported but does not fail the job.
+          if printf '%s' "$COMMIT_MSG" | grep -q '\[bench-accept:'; then
+            reason=$(printf '%s' "$COMMIT_MSG" | grep -o '\[bench-accept:[^]]*\]')
+            echo "Accepted regression: $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+            python3 tools/bench_compare.py /tmp/bench-base /tmp/bench-head --fail-above 10 | tee -a "$GITHUB_STEP_SUMMARY" || true
+          else
+            set -o pipefail
+            python3 tools/bench_compare.py /tmp/bench-base /tmp/bench-head --fail-above 10 | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: bench

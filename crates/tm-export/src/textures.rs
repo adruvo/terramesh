@@ -119,6 +119,97 @@ pub fn roof_flat() -> Vec<u8> {
     img
 }
 
+fn surface(base: f32, var: f32, seed: u64) -> Vec<u8> {
+    let mut img = vec![0u8; SIZE * SIZE * 3];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let n =
+                base + (noise(x, y, seed) - 0.5) * var + (noise(x / 6, y / 6, seed + 1) - 0.5) * var * 0.5;
+            put(&mut img, x, y, [n; 3]);
+        }
+    }
+    img
+}
+
+/// Asphalt, 8 m along v. Colour factor gives the final tone.
+pub fn asphalt() -> Vec<u8> {
+    surface(0.36, 0.1, 21)
+}
+
+/// One lane of asphalt (u across the lane, 8 m along v) with a dashed line
+/// on the lane border: 3 m dash, 5 m gap.
+pub fn lanes() -> Vec<u8> {
+    let mut img = asphalt();
+    let w = 3;
+    for y in 0..SIZE * 3 / 8 {
+        for x in (0..w).chain(SIZE - w..SIZE) {
+            put(&mut img, x, y, [0.92, 0.92, 0.9]);
+        }
+    }
+    img
+}
+
+/// Setts / paving stones, 2 m per tile.
+pub fn paving() -> Vec<u8> {
+    let mut img = surface(0.62, 0.08, 31);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let row = y / 16;
+            if y % 16 == 0 || (x + row % 2 * 8) % 16 == 0 {
+                put(&mut img, x, y, [0.42; 3]);
+            }
+        }
+    }
+    img
+}
+
+pub fn sidewalk() -> Vec<u8> {
+    let mut img = surface(0.7, 0.05, 41);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            if y % 32 == 0 || x % 32 == 0 {
+                put(&mut img, x, y, [0.52; 3]);
+            }
+        }
+    }
+    img
+}
+
+pub fn gravel() -> Vec<u8> {
+    let mut img = vec![0u8; SIZE * SIZE * 3];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let n = (noise(x, y, 51) - 0.5) * 0.2;
+            put(&mut img, x, y, [0.62 + n, 0.55 + n, 0.43 + n]);
+        }
+    }
+    img
+}
+
+pub fn concrete() -> Vec<u8> {
+    surface(0.66, 0.08, 61)
+}
+
+/// Railway track across u (3.2 m), 3 m along v: ballast, sleepers, two rails.
+pub fn rail() -> Vec<u8> {
+    let mut img = vec![0u8; SIZE * SIZE * 3];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let n = (noise(x, y, 71) - 0.5) * 0.25;
+            let mut c = [0.46 + n, 0.43 + n, 0.4 + n];
+            let u = x as f32 / SIZE as f32;
+            if (0.12..0.88).contains(&u) && (y % 26) < 9 {
+                c = [0.36 + n * 0.3, 0.3 + n * 0.3, 0.24 + n * 0.3];
+            }
+            if (0.265..0.295).contains(&u) || (0.705..0.735).contains(&u) {
+                c = [0.62, 0.6, 0.58];
+            }
+            put(&mut img, x, y, c);
+        }
+    }
+    img
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

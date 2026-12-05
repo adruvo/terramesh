@@ -98,6 +98,9 @@ struct GenerateArgs {
     /// Print per-stage timings and peak memory.
     #[arg(long)]
     benchmark: bool,
+    /// Also write debug data (junction positions) into <out>/debug/.
+    #[arg(long)]
+    debug: bool,
     /// Write timings as JSON to this file (for CI comparison).
     #[arg(long)]
     benchmark_json: Option<PathBuf>,
@@ -205,6 +208,7 @@ fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
 struct Materials {
     textures: std::collections::BTreeMap<u8, usize>,
     materials: std::collections::BTreeMap<tm_geom::building::MatKey, usize>,
+    roads: std::collections::BTreeMap<tm_geom::road::RoadMat, usize>,
 }
 
 impl Materials {
@@ -245,6 +249,35 @@ impl Materials {
         desc.texture = Some(tex);
         let id = glb.add_material(&desc);
         self.materials.insert(key, id);
+        id
+    }
+}
+
+impl Materials {
+    fn road(&mut self, glb: &mut tm_export::GlbBuilder, key: tm_geom::road::RoadMat) -> usize {
+        use tm_export::textures as tx;
+        use tm_geom::road::RoadMat;
+        if let Some(m) = self.roads.get(&key) {
+            return *m;
+        }
+        type Make = fn() -> Vec<u8>;
+        let (slot, name, colour, make): (u8, &str, [f32; 3], Make) = match key {
+            RoadMat::Lanes => (10, "road_lanes", [1.0; 3], tx::lanes),
+            RoadMat::Asphalt => (11, "road_asphalt", [1.0; 3], tx::asphalt),
+            RoadMat::Paving => (12, "road_paving", [0.95, 0.9, 0.85], tx::paving),
+            RoadMat::Gravel => (13, "road_gravel", [1.0; 3], tx::gravel),
+            RoadMat::Sidewalk => (14, "sidewalk", [1.0; 3], tx::sidewalk),
+            RoadMat::Concrete => (15, "concrete", [1.0; 3], tx::concrete),
+            RoadMat::Rail => (16, "rail", [1.0; 3], tx::rail),
+        };
+        let tex = *self
+            .textures
+            .entry(slot)
+            .or_insert_with(|| glb.add_texture_rgb_repeat(name, &make(), tx::SIZE as u32, tx::SIZE as u32));
+        let mut desc = tm_export::MaterialDesc::matte(name, [colour[0], colour[1], colour[2], 1.0]);
+        desc.texture = Some(tex);
+        let id = glb.add_material(&desc);
+        self.roads.insert(key, id);
         id
     }
 }
@@ -297,6 +330,14 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     let mut meshes: Vec<Mesh> = Vec::new();
     let mut textures: Vec<Vec<u8>> = Vec::new();
     let mut tex_px = 0u32;
+    type RoadData = (
+        Vec<f64>,
+        Vec<tm_geom::road::Profile>,
+        Vec<(usize, tm_geom::road::Profile)>,
+    );
+    let mut road_data: Option<RoadData> = None;
+    let mut road_parts: std::collections::BTreeMap<tm_core::ChunkId, Vec<(tm_geom::road::RoadMat, Mesh)>> =
+        Default::default();
     let mut building_parts: std::collections::BTreeMap<
         tm_core::ChunkId,
         Vec<(tm_geom::building::MatKey, Mesh)>,
@@ -352,7 +393,15 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         ny: (last.y - first.y + 1) as usize * px,
                     };
                     ground_grid = Some(ground::classify(m, spec));
-                    hf = Some(loaded.heightfield);
+                    let mut h = loaded.heightfield;
+                    if settings.roads {
+                        let (nh, rp) = tm_geom::road::road_profiles(&m.roads, &h);
+                        let rails = tm_geom::road::rail_profiles(m, &h);
+                        let cs = tm_geom::road::corridors(&m.roads, &rp, &rails);
+                        tm_geom::road::conform(&mut h, &cs);
+                        road_data = Some((nh, rp, rails));
+                    }
+                    hf = Some(h);
                 }
                 Stage::Chunks => {
                     let h = hf.as_ref().expect("ground built");
@@ -371,6 +420,10 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         .collect();
                     tex_px = px as u32;
                     (meshes, textures) = built.into_iter().unzip();
+                    if let Some((nh, rp, rails)) = &road_data {
+                        let m = map.as_ref().expect("map built");
+                        road_parts = tm_geom::road::meshes(m, nh, rp, rails, h, &grid, &chunk_ids);
+                    }
                     if settings.buildings {
                         let m = map.as_ref().expect("map built");
                         building_parts = tm_geom::building::per_chunk(&m.buildings, h, &grid, &chunk_ids);
@@ -391,6 +444,14 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         let mat = glb.add_material(&mat);
                         let m = glb.add_mesh(&format!("{name}_terrain"), mesh, mat);
                         glb.add_node("terrain", m, [0.0; 3], Some(node));
+                        let mut road_tris = 0;
+                        if let Some(parts) = road_parts.get(id) {
+                            let list: Vec<(&Mesh, usize)> =
+                                parts.iter().map(|(k, m)| (m, mats.road(&mut glb, *k))).collect();
+                            road_tris = parts.iter().map(|(_, m)| m.triangle_count()).sum::<usize>();
+                            let rm = glb.add_mesh_multi(&format!("{name}_roads"), &list);
+                            glb.add_node("roads", rm, [0.0; 3], Some(node));
+                        }
                         let mut building_tris = 0;
                         if let Some(parts) = building_parts.get(id) {
                             let list: Vec<(&Mesh, usize)> =
@@ -404,6 +465,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             "origin": [o.x, o.y],
                             "terrain_triangles": mesh.triangle_count(),
                             "building_triangles": building_tris,
+                            "road_triangles": road_tris,
                         }));
                     }
                     let generator = format!("terramesh {}", env!("CARGO_PKG_VERSION"));
@@ -425,6 +487,21 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         serde_json::to_vec_pretty(&manifest)?,
                     )?;
                     std::fs::write(args.out.join("CREDITS.txt"), credits.text())?;
+                    if args.debug {
+                        let m = map.as_ref().expect("map built");
+                        let dir = args.out.join("debug");
+                        std::fs::create_dir_all(&dir)?;
+                        let (lo, hi) = m.local_extent();
+                        let js: Vec<_> = m
+                            .roads
+                            .nodes
+                            .iter()
+                            .filter(|n| n.degree >= 3)
+                            .filter(|n| n.pos.x > lo.x && n.pos.x < hi.x && n.pos.y > lo.y && n.pos.y < hi.y)
+                            .map(|n| serde_json::json!({"x": n.pos.x, "y": n.pos.y, "degree": n.degree}))
+                            .collect();
+                        std::fs::write(dir.join("junctions.json"), serde_json::to_vec(&js)?)?;
+                    }
                 }
             }
             Ok(())
@@ -441,10 +518,15 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
         .map(|(_, m)| m.triangle_count())
         .sum();
     println!(
-        "{} chunks, {} terrain triangles, {} building triangles",
+        "{} chunks, {} terrain triangles, {} building triangles, {} road triangles",
         chunk_ids.len(),
         tris,
-        btris
+        btris,
+        road_parts
+            .values()
+            .flatten()
+            .map(|(_, m)| m.triangle_count())
+            .sum::<usize>()
     );
     if args.benchmark {
         eprint!("{}", timings.table());

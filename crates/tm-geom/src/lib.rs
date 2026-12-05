@@ -7,6 +7,7 @@
 pub mod building;
 pub mod ground;
 pub mod mesh;
+pub mod road;
 pub mod rtin;
 pub mod terrain;
 

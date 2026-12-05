@@ -1,0 +1,880 @@
+//! Roads and railways: height profiles, terrain conforming and ribbon meshes.
+//!
+//! 1. Every road edge is densified to at most [`STEP_M`] between points and
+//!    gets a height profile: terrain sampled along it, smoothed, grade-clamped
+//!    and pinned to the height of its end nodes, so all edges meeting at a
+//!    junction agree. Bridges get a deck that clears the ground with ramps at
+//!    both ends; tunnels are not drawn.
+//! 2. [`conform`] writes the profiles into the heightfield: the corridor is
+//!    set slightly below the road surface and the shoulders blend back into
+//!    the terrain (embankments and cuts).
+//! 3. [`meshes`] builds ribbons with miter joins, trimmed at junctions, and
+//!    fills every junction with the convex hull of the trimmed ends.
+//!
+//! See ADR 0005.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use geo::{ConvexHull, Coord, LineString, MultiPoint, Point};
+use rayon::prelude::*;
+use tm_core::{ChunkGrid, ChunkId, Heightfield, Local};
+use tm_mapdata::{LineKind, MapData, RoadClass, RoadEdge, RoadNetwork};
+
+use crate::mesh::Mesh;
+
+/// Maximum distance between profile points.
+pub const STEP_M: f64 = 4.0;
+/// Road surface above the profile, and terrain under the corridor below it.
+const SURFACE_LIFT: f64 = 0.05;
+const CORRIDOR_SINK: f64 = 0.3;
+const SIDEWALK_W: f64 = 2.0;
+const CURB_H: f64 = 0.15;
+const BRIDGE_CLEARANCE: f64 = 5.0;
+const DECK_THICKNESS: f64 = 0.9;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RoadMat {
+    /// Asphalt with lane lines; u runs over lanes.
+    Lanes,
+    Asphalt,
+    Paving,
+    Gravel,
+    Sidewalk,
+    Concrete,
+    Rail,
+}
+
+/// A densified line with arc lengths and heights.
+#[derive(Debug, Clone, Default)]
+pub struct Profile {
+    pub pts: Vec<Local>,
+    pub s: Vec<f64>,
+    pub h: Vec<f64>,
+}
+
+impl Profile {
+    fn length(&self) -> f64 {
+        *self.s.last().unwrap_or(&0.0)
+    }
+
+    /// Point, height and direction at arc length `t`.
+    fn at(&self, t: f64) -> (Local, f64) {
+        let i = self.s.partition_point(|&x| x < t).clamp(1, self.s.len() - 1);
+        let (s0, s1) = (self.s[i - 1], self.s[i]);
+        let f = if s1 > s0 {
+            ((t - s0) / (s1 - s0)).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (a, b) = (self.pts[i - 1], self.pts[i]);
+        (
+            Local::new(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f),
+            self.h[i - 1] + (self.h[i] - self.h[i - 1]) * f,
+        )
+    }
+
+    /// The part between arc lengths `t0` and `t1`.
+    fn slice(&self, t0: f64, t1: f64) -> Profile {
+        let mut p = Profile::default();
+        let (a, ha) = self.at(t0);
+        p.pts.push(a);
+        p.h.push(ha);
+        p.s.push(t0);
+        for i in 0..self.pts.len() {
+            if self.s[i] > t0 + 1e-6 && self.s[i] < t1 - 1e-6 {
+                p.pts.push(self.pts[i]);
+                p.h.push(self.h[i]);
+                p.s.push(self.s[i]);
+            }
+        }
+        let (b, hb) = self.at(t1);
+        p.pts.push(b);
+        p.h.push(hb);
+        p.s.push(t1);
+        p
+    }
+}
+
+/// Insert points so no segment is longer than `step`.
+pub fn densify(pts: &[Local], step: f64) -> (Vec<Local>, Vec<f64>) {
+    let mut out = vec![pts[0]];
+    let mut s = vec![0.0];
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let len = a.distance(b);
+        let n = (len / step).ceil().max(1.0) as usize;
+        for k in 1..=n {
+            let f = k as f64 / n as f64;
+            out.push(Local::new(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f));
+            s.push(s.last().copied().unwrap_or(0.0) + len / n as f64);
+        }
+    }
+    (out, s)
+}
+
+/// Smoothed, grade-clamped terrain profile; ends pinned when given.
+fn ground_profile(
+    pts: Vec<Local>,
+    s: Vec<f64>,
+    hf: &Heightfield,
+    ends: (Option<f64>, Option<f64>),
+    max_grade: f64,
+    smooth_m: f64,
+) -> Profile {
+    let raw: Vec<f64> = pts.iter().map(|p| hf.sample(*p) as f64).collect();
+    let n = raw.len();
+    let mut h = vec![0.0; n];
+    let (mut lo, mut hi, mut sum) = (0usize, 0usize, 0.0);
+    for i in 0..n {
+        while hi < n && s[hi] <= s[i] + smooth_m {
+            sum += raw[hi];
+            hi += 1;
+        }
+        while s[lo] < s[i] - smooth_m {
+            sum -= raw[lo];
+            lo += 1;
+        }
+        h[i] = sum / (hi - lo) as f64;
+    }
+    let total = s[n - 1];
+    let blend = (total / 2.0).clamp(1.0, 40.0);
+    if let Some(a) = ends.0 {
+        let d = a - h[0];
+        for i in 0..n {
+            h[i] += d * (1.0 - s[i] / blend).max(0.0);
+        }
+    }
+    if let Some(b) = ends.1 {
+        let d = b - h[n - 1];
+        for i in 0..n {
+            h[i] += d * (1.0 - (total - s[i]) / blend).max(0.0);
+        }
+    }
+    for i in 1..n {
+        let g = max_grade * (s[i] - s[i - 1]);
+        h[i] = h[i].clamp(h[i - 1] - g, h[i - 1] + g);
+    }
+    for i in (0..n - 1).rev() {
+        let g = max_grade * (s[i + 1] - s[i]);
+        h[i] = h[i].clamp(h[i + 1] - g, h[i + 1] + g);
+    }
+    if let Some(a) = ends.0 {
+        h[0] = a;
+    }
+    if let Some(b) = ends.1 {
+        h[n - 1] = b;
+    }
+    Profile { pts, s, h }
+}
+
+/// Bridge deck: clears the ground by [`BRIDGE_CLEARANCE`] per layer with ramps
+/// of at most `grade` from both pinned ends.
+fn bridge_profile(pts: Vec<Local>, s: Vec<f64>, hf: &Heightfield, a: f64, b: f64, layer: i32) -> Profile {
+    let total = *s.last().unwrap_or(&0.0);
+    let clear = BRIDGE_CLEARANCE * layer.max(1) as f64;
+    let grade = 0.08;
+    let h = pts
+        .iter()
+        .zip(&s)
+        .map(|(p, &t)| {
+            let lin = a + (b - a) * if total > 0.0 { t / total } else { 0.0 };
+            let want = lin.max(hf.sample(*p) as f64 + clear);
+            want.min(a + grade * t).min(b + grade * (total - t)).max(lin)
+        })
+        .collect();
+    Profile { pts, s, h }
+}
+
+fn max_grade(class: RoadClass) -> f64 {
+    match class {
+        RoadClass::Motorway | RoadClass::Trunk => 0.06,
+        RoadClass::Primary | RoadClass::Secondary => 0.09,
+        RoadClass::Steps => 0.6,
+        RoadClass::Footway | RoadClass::Path | RoadClass::Track => 0.25,
+        _ => 0.14,
+    }
+}
+
+/// Profiles of all road edges (index-aligned with `net.edges`; tunnels get
+/// an empty profile) and the height of every node.
+pub fn road_profiles(net: &RoadNetwork, hf: &Heightfield) -> (Vec<f64>, Vec<Profile>) {
+    // Node heights: terrain, but nodes used only by bridges sit on the deck.
+    let mut only_bridges = vec![true; net.nodes.len()];
+    for e in &net.edges {
+        if !e.bridge {
+            only_bridges[e.from as usize] = false;
+            only_bridges[e.to as usize] = false;
+        }
+    }
+    let node_h: Vec<f64> = net
+        .nodes
+        .iter()
+        .zip(&only_bridges)
+        .map(|(n, &b)| hf.sample(n.pos) as f64 + if b { BRIDGE_CLEARANCE } else { 0.0 })
+        .collect();
+    let profiles = net
+        .edges
+        .par_iter()
+        .map(|e| {
+            if e.tunnel || e.points.len() < 2 {
+                return Profile::default();
+            }
+            let (pts, s) = densify(&e.points, STEP_M);
+            let (a, b) = (node_h[e.from as usize], node_h[e.to as usize]);
+            if e.bridge {
+                bridge_profile(pts, s, hf, a, b, e.layer)
+            } else {
+                ground_profile(pts, s, hf, (Some(a), Some(b)), max_grade(e.class), 12.0)
+            }
+        })
+        .collect();
+    (node_h, profiles)
+}
+
+/// Profiles for railway lines (not trams, which run on the street).
+pub fn rail_profiles(map: &MapData, hf: &Heightfield) -> Vec<(usize, Profile)> {
+    map.lines
+        .par_iter()
+        .enumerate()
+        .filter(|(_, l)| {
+            matches!(
+                l.kind,
+                LineKind::Rail | LineKind::LightRail | LineKind::NarrowGauge
+            ) && !l.tunnel
+        })
+        .map(|(i, l)| {
+            let (pts, s) = densify(&l.points, STEP_M);
+            let p = if l.bridge {
+                let (a, b) = (
+                    hf.sample(pts[0]) as f64,
+                    hf.sample(*pts.last().expect("points")) as f64,
+                );
+                bridge_profile(pts, s, hf, a, b, l.layer)
+            } else {
+                ground_profile(pts, s, hf, (None, None), 0.04, 40.0)
+            };
+            (i, p)
+        })
+        .collect()
+}
+
+/// Corridor to conform: profile, half width of the flat part, and shoulder width.
+pub struct Corridor<'a> {
+    pub profile: &'a Profile,
+    pub half: f64,
+    pub shoulder: f64,
+}
+
+/// Write corridors into the heightfield. Where corridors overlap, the
+/// nearest centre line wins; shoulders blend to the original terrain.
+pub fn conform(hf: &mut Heightfield, corridors: &[Corridor]) {
+    let n = hf.nx * hf.ny;
+    let mut best_d = vec![f32::INFINITY; n];
+    let mut target = vec![0.0f32; n];
+    let mut weight = vec![0.0f32; n];
+    let s = hf.spacing;
+    for c in corridors {
+        let p = c.profile;
+        let reach = c.half + c.shoulder;
+        for i in 1..p.pts.len() {
+            let (a, b) = (p.pts[i - 1], p.pts[i]);
+            let (ha, hb) = (p.h[i - 1], p.h[i]);
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let len2 = (dx * dx + dy * dy).max(1e-12);
+            let x0 = ((a.x.min(b.x) - reach - hf.origin.x) / s).floor().max(0.0) as usize;
+            let y0 = ((a.y.min(b.y) - reach - hf.origin.y) / s).floor().max(0.0) as usize;
+            let x1 = ((a.x.max(b.x) + reach - hf.origin.x) / s).ceil();
+            let y1 = ((a.y.max(b.y) + reach - hf.origin.y) / s).ceil();
+            if x1 < 0.0 || y1 < 0.0 {
+                continue;
+            }
+            for iy in y0..=(y1 as usize).min(hf.ny - 1) {
+                for ix in x0..=(x1 as usize).min(hf.nx - 1) {
+                    let q = hf.pos(ix, iy);
+                    let t = (((q.x - a.x) * dx + (q.y - a.y) * dy) / len2).clamp(0.0, 1.0);
+                    let (px, py) = (a.x + t * dx - q.x, a.y + t * dy - q.y);
+                    let d = (px * px + py * py).sqrt();
+                    if d > reach {
+                        continue;
+                    }
+                    let k = iy * hf.nx + ix;
+                    if (d as f32) < best_d[k] {
+                        best_d[k] = d as f32;
+                        target[k] = (ha + (hb - ha) * t - CORRIDOR_SINK) as f32;
+                        weight[k] = if d <= c.half {
+                            1.0
+                        } else {
+                            let f = ((d - c.half) / c.shoulder.max(1e-6)) as f32;
+                            // Smoothstep from road to terrain.
+                            1.0 - f * f * (3.0 - 2.0 * f)
+                        };
+                    }
+                }
+            }
+        }
+    }
+    hf.data.par_iter_mut().enumerate().for_each(|(k, v)| {
+        if weight[k] > 0.0 {
+            *v = *v * (1.0 - weight[k]) + target[k] * weight[k];
+        }
+    });
+}
+
+/// Corridors of all drawn roads and railways.
+pub fn corridors<'a>(
+    net: &RoadNetwork,
+    roads: &'a [Profile],
+    rails: &'a [(usize, Profile)],
+) -> Vec<Corridor<'a>> {
+    let mut out: Vec<Corridor> = net
+        .edges
+        .iter()
+        .zip(roads)
+        .filter(|(e, p)| !e.bridge && !e.tunnel && p.pts.len() >= 2)
+        .map(|(e, p)| Corridor {
+            profile: p,
+            half: e.width / 2.0 + sidewalk_width(e, true).max(sidewalk_width(e, false)) + 0.5,
+            shoulder: 6.0,
+        })
+        .collect();
+    out.extend(
+        rails
+            .iter()
+            .filter(|(_, p)| p.pts.len() >= 2)
+            .map(|(_, p)| Corridor {
+                profile: p,
+                half: 2.5,
+                shoulder: 6.0,
+            }),
+    );
+    out
+}
+
+fn sidewalk_width(e: &RoadEdge, left: bool) -> f64 {
+    let has = if left { e.sidewalk_left } else { e.sidewalk_right };
+    if has && e.class.is_vehicular() {
+        SIDEWALK_W
+    } else {
+        0.0
+    }
+}
+
+fn surface_mat(e: &RoadEdge) -> RoadMat {
+    match e.surface.as_deref() {
+        Some(
+            "unpaved" | "gravel" | "fine_gravel" | "dirt" | "ground" | "grass" | "compacted" | "earth"
+            | "sand" | "mud" | "pebblestone" | "woodchips",
+        ) => return RoadMat::Gravel,
+        Some("paving_stones" | "sett" | "cobblestone" | "unhewn_cobblestone" | "bricks" | "stone") => {
+            return RoadMat::Paving;
+        }
+        _ => {}
+    }
+    match e.class {
+        RoadClass::Path | RoadClass::Track => RoadMat::Gravel,
+        RoadClass::Footway | RoadClass::Pedestrian | RoadClass::Steps => RoadMat::Paving,
+        RoadClass::Cycleway | RoadClass::LivingStreet | RoadClass::Service | RoadClass::Bus => {
+            RoadMat::Asphalt
+        }
+        _ if e.lanes >= 2 => RoadMat::Lanes,
+        _ => RoadMat::Asphalt,
+    }
+}
+
+#[inline]
+fn gl(p: Local, h: f64, o: Local) -> [f32; 3] {
+    [(p.x - o.x) as f32, h as f32, -(p.y - o.y) as f32]
+}
+
+/// Unit left normals per point (miter direction and length factor).
+fn miters(pts: &[Local]) -> Vec<((f64, f64), f64)> {
+    let n = pts.len();
+    let seg = |i: usize| {
+        let (a, b) = (pts[i], pts[i + 1]);
+        let l = a.distance(b).max(1e-9);
+        (-(b.y - a.y) / l, (b.x - a.x) / l)
+    };
+    (0..n)
+        .map(|i| {
+            let (n1, n2) = (seg(i.saturating_sub(1).min(n - 2)), seg(i.min(n - 2)));
+            let (mx, my) = (n1.0 + n2.0, n1.1 + n2.1);
+            let l = mx.hypot(my);
+            if l < 1e-6 {
+                return (n2, 1.0);
+            }
+            let m = (mx / l, my / l);
+            let cos = (m.0 * n2.0 + m.1 * n2.1).max(0.5);
+            (m, 1.0 / cos)
+        })
+        .collect()
+}
+
+/// A strip between lateral offsets `o0` and `o1` (left positive) at height
+/// `lift` above the profile. `u` runs from `u0` to `u1` across, `v` along.
+#[allow(clippy::too_many_arguments)]
+fn strip(
+    mesh: &mut Mesh,
+    p: &Profile,
+    o0: f64,
+    o1: f64,
+    lift: f64,
+    u: (f32, f32),
+    v_scale: f64,
+    origin: Local,
+) {
+    let base = mesh.positions.len() as u32;
+    for (i, (m, k)) in miters(&p.pts).into_iter().enumerate() {
+        let c = p.pts[i];
+        for (off, uu) in [(o0, u.0), (o1, u.1)] {
+            let q = Local::new(c.x + m.0 * off * k, c.y + m.1 * off * k);
+            mesh.positions.push(gl(q, p.h[i] + lift, origin));
+            mesh.normals.push([0.0, 1.0, 0.0]);
+            mesh.uvs.push([uu, (p.s[i] / v_scale) as f32]);
+        }
+    }
+    // Vertex 0 of each pair is at `o0`; with `o0` on the left the pair order is left, right.
+    let left_first = o0 > o1;
+    for i in 0..p.pts.len() as u32 - 1 {
+        let (a, b, c, d) = (base + 2 * i, base + 2 * i + 1, base + 2 * i + 2, base + 2 * i + 3);
+        // Counter-clockwise seen from above (+y) in glTF axes.
+        if !left_first {
+            mesh.indices.extend([a, c, b, b, c, d]);
+        } else {
+            mesh.indices.extend([a, b, c, b, d, c]);
+        }
+    }
+}
+
+/// A vertical wall along a lateral offset, from `lift0` to `lift1` above the
+/// profile, facing left when `face_left`.
+fn wall(mesh: &mut Mesh, p: &Profile, off: f64, lift0: f64, lift1: f64, face_left: bool, origin: Local) {
+    let ms = miters(&p.pts);
+    for i in 0..p.pts.len() - 1 {
+        let q = |j: usize| {
+            let (m, k) = ms[j];
+            Local::new(p.pts[j].x + m.0 * off * k, p.pts[j].y + m.1 * off * k)
+        };
+        let (a, b) = (q(i), q(i + 1));
+        let (m, _) = ms[i];
+        let out = if face_left {
+            [m.0 as f32, 0.0, -m.1 as f32]
+        } else {
+            [-m.0 as f32, 0.0, m.1 as f32]
+        };
+        let (ha, hb) = (p.h[i], p.h[i + 1]);
+        let pa0 = gl(a, ha + lift0, origin);
+        let pb0 = gl(b, hb + lift0, origin);
+        let pa1 = gl(a, ha + lift1, origin);
+        let pb1 = gl(b, hb + lift1, origin);
+        let (v0, v1) = (lift0 as f32, lift1 as f32);
+        let (s0, s1) = ((p.s[i] / 4.0) as f32, (p.s[i + 1] / 4.0) as f32);
+        mesh.push_tri([pa0, pb0, pb1], [[s0, v0], [s1, v0], [s1, v1]], out);
+        mesh.push_tri([pa0, pb1, pa1], [[s0, v0], [s1, v1], [s0, v1]], out);
+    }
+}
+
+fn add(out: &mut BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>>, id: ChunkId, k: RoadMat, m: Mesh) {
+    if m.is_empty() {
+        return;
+    }
+    let list = out.entry(id).or_default();
+    match list.iter_mut().find(|(key, _)| *key == k) {
+        Some((_, e)) => e.append(&m),
+        None => list.push((k, m)),
+    }
+}
+
+/// Cut a profile into pieces per chunk (by segment midpoint).
+fn by_chunk(p: &Profile, grid: &ChunkGrid) -> Vec<(ChunkId, Profile)> {
+    let mut out: Vec<(ChunkId, Profile)> = Vec::new();
+    for i in 0..p.pts.len() - 1 {
+        let (a, b) = (p.pts[i], p.pts[i + 1]);
+        let id = grid.chunk_of(Local::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0));
+        match out.last_mut() {
+            Some((cur, piece)) if *cur == id => {
+                piece.pts.push(b);
+                piece.h.push(p.h[i + 1]);
+                piece.s.push(p.s[i + 1]);
+            }
+            _ => out.push((
+                id,
+                Profile {
+                    pts: vec![a, b],
+                    h: vec![p.h[i], p.h[i + 1]],
+                    s: vec![p.s[i], p.s[i + 1]],
+                },
+            )),
+        }
+    }
+    out
+}
+
+/// Road, sidewalk, bridge and railway meshes per chunk.
+pub fn meshes(
+    map: &MapData,
+    node_h: &[f64],
+    roads: &[Profile],
+    rails: &[(usize, Profile)],
+    hf: &Heightfield,
+    grid: &ChunkGrid,
+    chunks: &[ChunkId],
+) -> BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>> {
+    let net = &map.roads;
+    let wanted: BTreeSet<ChunkId> = chunks.iter().copied().collect();
+    // Trim radius per node: junctions of 3+ edges keep the widest half width clear.
+    let mut radius = vec![0.0f64; net.nodes.len()];
+    for e in &net.edges {
+        let hw = e.width / 2.0;
+        for n in [e.from, e.to] {
+            if net.nodes[n as usize].degree >= 3 {
+                radius[n as usize] = radius[n as usize].max(hw + 1.0);
+            }
+        }
+    }
+    let mut out: BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>> = BTreeMap::new();
+    // Junction corners collected from trimmed edge ends.
+    let mut corners: Vec<Vec<Coord<f64>>> = vec![Vec::new(); net.nodes.len()];
+    let mut node_vehicular = vec![false; net.nodes.len()];
+
+    let pieces: Vec<Vec<(ChunkId, RoadMat, Mesh)>> = net
+        .edges
+        .par_iter()
+        .zip(roads.par_iter())
+        .map(|(e, p)| {
+            let mut v = Vec::new();
+            if p.pts.len() < 2 {
+                return v;
+            }
+            let (r0, r1) = (radius[e.from as usize], radius[e.to as usize]);
+            if p.length() - r0 - r1 < 0.3 {
+                return v;
+            }
+            let t = p.slice(r0, p.length() - r1);
+            let hw = e.width / 2.0;
+            let mat = surface_mat(e);
+            let u1 = if mat == RoadMat::Lanes {
+                e.lanes as f32
+            } else {
+                (e.width / 4.0) as f32
+            };
+            for (id, part) in by_chunk(&t, grid) {
+                if !wanted.contains(&id) {
+                    continue;
+                }
+                let o = grid.origin(id);
+                let mut m = Mesh::default();
+                strip(&mut m, &part, hw, -hw, SURFACE_LIFT, (0.0, u1), 8.0, o);
+                v.push((id, mat, m));
+                if e.bridge {
+                    let mut c = Mesh::default();
+                    let edge = hw + sidewalk_width(e, true).max(sidewalk_width(e, false));
+                    wall(&mut c, &part, edge, -DECK_THICKNESS, SURFACE_LIFT + 0.9, true, o);
+                    wall(
+                        &mut c,
+                        &part,
+                        -edge,
+                        -DECK_THICKNESS,
+                        SURFACE_LIFT + 0.9,
+                        false,
+                        o,
+                    );
+                    strip(&mut c, &part, -edge, edge, -DECK_THICKNESS, (0.0, 1.0), 4.0, o);
+                    piers(&mut c, &part, hf, o);
+                    v.push((id, RoadMat::Concrete, c));
+                }
+            }
+            // Sidewalks stop further from junctions so they stay off the crossing carriageway.
+            let q0 = if r0 > 0.0 { r0 + SIDEWALK_W } else { 0.0 };
+            let q1 = if r1 > 0.0 { r1 + SIDEWALK_W } else { 0.0 };
+            if p.length() - q0 - q1 > 0.5 {
+                for (id, part) in by_chunk(&p.slice(q0, p.length() - q1), grid) {
+                    if !wanted.contains(&id) {
+                        continue;
+                    }
+                    let o = grid.origin(id);
+                    let mut sw = Mesh::default();
+                    for left in [true, false] {
+                        let w = sidewalk_width(e, left);
+                        if w <= 0.0 {
+                            continue;
+                        }
+                        let (a, b) = if left { (hw + w, hw) } else { (-hw, -hw - w) };
+                        strip(
+                            &mut sw,
+                            &part,
+                            a,
+                            b,
+                            SURFACE_LIFT + CURB_H,
+                            (0.0, (w / 2.0) as f32),
+                            2.0,
+                            o,
+                        );
+                        let curb = if left { hw } else { -hw };
+                        wall(
+                            &mut sw,
+                            &part,
+                            curb,
+                            SURFACE_LIFT,
+                            SURFACE_LIFT + CURB_H,
+                            !left,
+                            o,
+                        );
+                    }
+                    v.push((id, RoadMat::Sidewalk, sw));
+                }
+            }
+            v
+        })
+        .collect();
+    for list in pieces {
+        for (id, k, m) in list {
+            add(&mut out, id, k, m);
+        }
+    }
+
+    // Junction polygons.
+    for (e, p) in net.edges.iter().zip(roads) {
+        if p.pts.len() < 2 {
+            continue;
+        }
+        let hw = e.width / 2.0;
+        let len = p.length();
+        for (node, t, dir) in [
+            (e.from, radius[e.from as usize].min(len), 1.0),
+            (e.to, (len - radius[e.to as usize]).max(0.0), -1.0),
+        ] {
+            if net.nodes[node as usize].degree < 2 {
+                continue;
+            }
+            let (c, _) = p.at(t);
+            let (c2, _) = p.at((t + dir * 0.5).clamp(0.0, len));
+            let (dx, dy) = (c2.x - c.x, c2.y - c.y);
+            let l = dx.hypot(dy).max(1e-9);
+            let nrm = (-dy / l, dx / l);
+            corners[node as usize].push(Coord {
+                x: c.x + nrm.0 * hw,
+                y: c.y + nrm.1 * hw,
+            });
+            corners[node as usize].push(Coord {
+                x: c.x - nrm.0 * hw,
+                y: c.y - nrm.1 * hw,
+            });
+            node_vehicular[node as usize] |= e.class.is_vehicular();
+        }
+    }
+    for (i, cs) in corners.iter().enumerate() {
+        if cs.len() < 4 {
+            continue;
+        }
+        let node = &net.nodes[i];
+        let id = grid.chunk_of(node.pos);
+        if !wanted.contains(&id) {
+            continue;
+        }
+        let hull = MultiPoint::new(cs.iter().map(|c| Point::from(*c)).collect()).convex_hull();
+        let ring: &LineString<f64> = hull.exterior();
+        if ring.0.len() < 4 {
+            continue;
+        }
+        let o = grid.origin(id);
+        let h = node_h[i] + SURFACE_LIFT + 0.01;
+        let centre = node.pos;
+        let mut m = Mesh::default();
+        for w in ring.0.windows(2) {
+            let (a, b) = (Local::new(w[0].x, w[0].y), Local::new(w[1].x, w[1].y));
+            let uv = |q: Local| [(q.x / 8.0) as f32, (-q.y / 8.0) as f32];
+            m.push_tri(
+                [gl(centre, h, o), gl(a, h, o), gl(b, h, o)],
+                [uv(centre), uv(a), uv(b)],
+                [0.0, 1.0, 0.0],
+            );
+        }
+        let mat = if node_vehicular[i] {
+            RoadMat::Asphalt
+        } else {
+            RoadMat::Paving
+        };
+        add(&mut out, id, mat, m);
+    }
+
+    // Railways and tram tracks.
+    for (li, p) in rails {
+        let line = &map.lines[*li];
+        for (id, part) in by_chunk(p, grid) {
+            if !wanted.contains(&id) {
+                continue;
+            }
+            let o = grid.origin(id);
+            let mut m = Mesh::default();
+            strip(&mut m, &part, 1.6, -1.6, 0.1, (0.0, 1.0), 3.0, o);
+            add(&mut out, id, RoadMat::Rail, m);
+            if line.bridge {
+                let mut c = Mesh::default();
+                wall(&mut c, &part, 2.2, -DECK_THICKNESS, 0.3, true, o);
+                wall(&mut c, &part, -2.2, -DECK_THICKNESS, 0.3, false, o);
+                strip(&mut c, &part, -2.2, 2.2, -DECK_THICKNESS, (0.0, 1.0), 4.0, o);
+                strip(&mut c, &part, 2.2, 1.6, 0.0, (0.0, 1.0), 4.0, o);
+                strip(&mut c, &part, -1.6, -2.2, 0.0, (0.0, 1.0), 4.0, o);
+                piers(&mut c, &part, hf, o);
+                add(&mut out, id, RoadMat::Concrete, c);
+            }
+        }
+    }
+    for l in map.lines.iter().filter(|l| l.kind == LineKind::Tram && !l.tunnel) {
+        let (pts, s) = densify(&l.points, STEP_M);
+        let h = pts.iter().map(|q| hf.sample(*q) as f64 + CORRIDOR_SINK).collect();
+        let p = Profile { pts, s, h };
+        for (id, part) in by_chunk(&p, grid) {
+            if !wanted.contains(&id) {
+                continue;
+            }
+            let mut m = Mesh::default();
+            strip(
+                &mut m,
+                &part,
+                1.0,
+                -1.0,
+                SURFACE_LIFT + 0.03,
+                (0.25, 0.75),
+                3.0,
+                grid.origin(id),
+            );
+            add(&mut out, id, RoadMat::Rail, m);
+        }
+    }
+    for list in out.values_mut() {
+        list.sort_by_key(|(k, _)| *k);
+    }
+    out
+}
+
+/// Simple square piers every 25 m where the deck is well above the ground.
+fn piers(mesh: &mut Mesh, p: &Profile, hf: &Heightfield, o: Local) {
+    let start = (p.s[0] / 25.0).ceil() * 25.0;
+    let end = *p.s.last().unwrap_or(&0.0);
+    let mut t = start;
+    while t < end {
+        let (c, h) = p.at(t);
+        let g = hf.sample(c) as f64;
+        let top = h - DECK_THICKNESS;
+        if top - g > 2.0 {
+            let r = 0.6;
+            let q = |dx: f64, dy: f64| Local::new(c.x + dx, c.y + dy);
+            let sides = [
+                (q(-r, -r), q(r, -r), [0.0, 0.0, 1.0f32]),
+                (q(r, -r), q(r, r), [1.0, 0.0, 0.0]),
+                (q(r, r), q(-r, r), [0.0, 0.0, -1.0]),
+                (q(-r, r), q(-r, -r), [-1.0, 0.0, 0.0]),
+            ];
+            for (a, b, n) in sides {
+                let (pa0, pb0, pa1, pb1) =
+                    (gl(a, g - 0.5, o), gl(b, g - 0.5, o), gl(a, top, o), gl(b, top, o));
+                let hgt = (top - g) as f32 / 4.0;
+                mesh.push_tri([pa0, pb0, pb1], [[0.0, 0.0], [0.5, 0.0], [0.5, hgt]], n);
+                mesh.push_tri([pa0, pb1, pa1], [[0.0, 0.0], [0.5, hgt], [0.0, hgt]], n);
+            }
+        }
+        t += 25.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat(h: f32) -> Heightfield {
+        Heightfield::new(Local::new(-100.0, -100.0), 2.0, 101, 101, h)
+    }
+
+    #[test]
+    fn profile_pins_ends_and_clamps_grade() {
+        let mut hf = flat(0.0);
+        // A 10 m spike in the middle of the road.
+        for iy in 45..56 {
+            for ix in 48..53 {
+                hf.set(ix, iy, 10.0);
+            }
+        }
+        let (pts, s) = densify(&[Local::new(-80.0, 0.0), Local::new(80.0, 0.0)], STEP_M);
+        let p = ground_profile(pts, s, &hf, (Some(0.0), Some(1.0)), 0.1, 12.0);
+        assert_eq!(p.h[0], 0.0);
+        assert_eq!(*p.h.last().unwrap(), 1.0);
+        for i in 1..p.h.len() {
+            let g = (p.h[i] - p.h[i - 1]).abs() / (p.s[i] - p.s[i - 1]);
+            assert!(g <= 0.1 + 1e-9, "grade {g}");
+        }
+        assert!(
+            p.h.iter().cloned().fold(f64::MIN, f64::max) < 6.0,
+            "spike not smoothed"
+        );
+    }
+
+    #[test]
+    fn bridge_clears_valley_with_ramps() {
+        // Over flat ground (e.g. crossing another road) the deck rises by the clearance.
+        let hf = flat(0.0);
+        let (pts, s) = densify(&[Local::new(-90.0, 0.0), Local::new(90.0, 0.0)], STEP_M);
+        let p = bridge_profile(pts, s, &hf, 0.0, 0.0, 1);
+        assert_eq!(p.h[0], 0.0);
+        assert!(p.h.iter().all(|&h| h >= 0.0));
+        let mid = p.h[p.h.len() / 2];
+        assert!(mid > 4.0, "deck {mid}");
+    }
+
+    #[test]
+    fn conform_flattens_corridor() {
+        let mut hf = flat(0.0);
+        for iy in 0..101 {
+            for ix in 0..101 {
+                hf.set(ix, iy, iy as f32 * 0.5); // slope across the road
+            }
+        }
+        let (pts, s) = densify(&[Local::new(-60.0, 0.0), Local::new(60.0, 0.0)], STEP_M);
+        let p = Profile {
+            h: vec![25.0; pts.len()],
+            pts,
+            s,
+        };
+        conform(
+            &mut hf,
+            &[Corridor {
+                profile: &p,
+                half: 4.0,
+                shoulder: 6.0,
+            }],
+        );
+        let at = |y: f64| hf.sample(Local::new(0.0, y));
+        assert!((at(0.0) - (25.0 - CORRIDOR_SINK) as f32).abs() < 0.01);
+        assert!((at(2.0) - (25.0 - CORRIDOR_SINK) as f32).abs() < 0.01);
+        assert!(
+            (at(30.0) - 32.5).abs() < 0.01,
+            "far terrain untouched: {}",
+            at(30.0)
+        );
+    }
+
+    #[test]
+    fn strip_faces_up() {
+        let (pts, s) = densify(
+            &[
+                Local::new(0.0, 0.0),
+                Local::new(10.0, 0.0),
+                Local::new(10.0, 10.0),
+            ],
+            STEP_M,
+        );
+        let p = Profile {
+            h: vec![0.0; pts.len()],
+            pts,
+            s,
+        };
+        let mut m = Mesh::default();
+        strip(&mut m, &p, 3.0, -3.0, 0.0, (0.0, 1.0), 8.0, Local::new(0.0, 0.0));
+        for t in m.indices.chunks(3) {
+            let q = |i: u32| m.positions[i as usize];
+            let (a, b, c) = (q(t[0]), q(t[1]), q(t[2]));
+            let ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+            assert!(ny > 0.0, "strip triangle faces down");
+        }
+    }
+}

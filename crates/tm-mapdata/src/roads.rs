@@ -49,14 +49,14 @@ impl RoadClass {
             "service" => Self::Service,
             "pedestrian" => Self::Pedestrian,
             "track" => Self::Track,
-            "footway" | "bridleway" | "corridor" => Self::Footway,
+            "footway" | "bridleway" => Self::Footway,
             "path" => Self::Path,
             "cycleway" => Self::Cycleway,
             "steps" => Self::Steps,
             "busway" | "bus_guideway" => Self::Bus,
             // Not real ways in the ground.
-            "proposed" | "construction" | "platform" | "raceway" | "abandoned" | "razed" | "elevator"
-            | "via_ferrata" => return None,
+            "proposed" | "construction" | "corridor" | "platform" | "raceway" | "abandoned" | "razed"
+            | "elevator" | "via_ferrata" => return None,
             _ => Self::Other,
         };
         Some((c, link))
@@ -147,8 +147,8 @@ struct Attrs {
 
 fn attrs(t: &Tags, style: &Style) -> Option<Attrs> {
     let (class, link) = RoadClass::from_tag(t.get("highway")?)?;
-    if t.is("area", "yes") {
-        return None; // pedestrian squares are areas
+    if t.is("area", "yes") || t.is("indoor", "yes") || t.has("level") && !t.is("level", "0") {
+        return None; // squares are areas; indoor and upper-level ways are inside buildings
     }
     let rs = style.road(class.as_str());
     let roundabout = matches!(t.get("junction"), Some("roundabout") | Some("circular"));

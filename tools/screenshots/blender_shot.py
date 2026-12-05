@@ -28,6 +28,9 @@ ap.add_argument("--pitch", type=float, default=40.0, help="degrees below the hor
 ap.add_argument("--yaw", type=float, default=135.0,
                 help="compass bearing of the camera from the scene centre, 135 = south-east")
 ap.add_argument("--fov", type=float, default=50.0, help="horizontal field of view in degrees")
+ap.add_argument("--zoom", type=float, default=1.0, help="move the camera this many times closer")
+ap.add_argument("--focus", default="0.5,0.5",
+                help="point to look at, as fractions of the scene width (west-east) and depth (south-north)")
 args = ap.parse_args(argv)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -136,6 +139,11 @@ loc, _scale = cam.camera_fit_coords(bpy.context.evaluated_depsgraph_get(), [c fo
 dist = (loc - centre).dot(to_cam)
 cam.location = loc + to_cam * dist * 0.06
 dist *= 1.06
+if args.zoom != 1.0:
+    fx, fy = (float(v) for v in args.focus.split(","))
+    target = Vector((lo.x + fx * size.x, lo.y + fy * size.y, lo.z + size.z * 0.3))
+    dist /= args.zoom
+    cam.location = target + to_cam * dist
 cam_data.clip_start = max(0.1, dist * 0.0005)
 cam_data.clip_end = dist + diag * 2 + 1000
 
