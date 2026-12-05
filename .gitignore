@@ -3,3 +3,5 @@ target/
 /out/
 *.glb
 *.osm.pbf
+/tools/screenshots/godot/.godot/
+/tools/screenshots/godot/input/

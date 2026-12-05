@@ -36,6 +36,18 @@ pub enum Quality {
     High,
 }
 
+impl std::str::FromStr for Quality {
+    type Err = Error;
+    fn from_str(s: &str) -> Result<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "fast" => Ok(Self::Fast),
+            "normal" => Ok(Self::Normal),
+            "high" => Ok(Self::High),
+            other => Err(Error::InvalidSetting(format!("unknown quality {other}"))),
+        }
+    }
+}
+
 /// Everything that changes the generated output. Part of cache keys, so it
 /// must stay serialisable and deterministic.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

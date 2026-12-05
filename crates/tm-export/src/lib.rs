@@ -1,3 +1,9 @@
-//! glTF/GLB writer, engine profiles, heightmaps, credits.
+//! Export for Terramesh.
 //!
-//! Part of Terramesh, see `docs/architecture.md`. Filled in by later milestones.
+//! [`glb::GlbBuilder`] writes binary glTF 2.0 directly with `serde_json`; the
+//! `gltf-json` crate was dropped because it has had no release since 2024 and
+//! the subset we write is small (ADR 0003).
+
+pub mod glb;
+
+pub use glb::{GlbBuilder, MaterialDesc};

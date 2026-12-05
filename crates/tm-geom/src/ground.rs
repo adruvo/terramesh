@@ -1,0 +1,352 @@
+//! Ground classes on the terrain grid, rasterised from map areas and roads.
+//! Used for vertex colours now and for splat maps in the engine profiles.
+
+use geo::{LineString, Polygon};
+use rayon::prelude::*;
+use tm_core::{ChunkGrid, ChunkId, Local};
+use tm_mapdata::{AreaKind, MapData, RoadClass};
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Ground {
+    Grass = 0,
+    Forest,
+    Meadow,
+    Farmland,
+    Scrub,
+    Sand,
+    Rock,
+    Water,
+    Urban,
+    Industrial,
+    Paved,
+    Asphalt,
+    Path,
+    Rail,
+    Wetland,
+}
+
+impl Ground {
+    pub const ALL: [Ground; 15] = [
+        Ground::Grass,
+        Ground::Forest,
+        Ground::Meadow,
+        Ground::Farmland,
+        Ground::Scrub,
+        Ground::Sand,
+        Ground::Rock,
+        Ground::Water,
+        Ground::Urban,
+        Ground::Industrial,
+        Ground::Paved,
+        Ground::Asphalt,
+        Ground::Path,
+        Ground::Rail,
+        Ground::Wetland,
+    ];
+
+    /// Linear RGB colour used for vertex colours.
+    pub fn color(self) -> [f32; 3] {
+        let srgb: [u8; 3] = match self {
+            Ground::Grass => [104, 138, 72],
+            Ground::Forest => [62, 92, 50],
+            Ground::Meadow => [128, 150, 84],
+            Ground::Farmland => [150, 140, 96],
+            Ground::Scrub => [96, 112, 70],
+            Ground::Sand => [204, 190, 150],
+            Ground::Rock => [140, 136, 128],
+            Ground::Water => [62, 96, 112],
+            Ground::Urban => [150, 146, 136],
+            Ground::Industrial => [140, 138, 132],
+            Ground::Paved => [170, 166, 158],
+            Ground::Asphalt => [78, 78, 82],
+            Ground::Path => [176, 160, 128],
+            Ground::Rail => [110, 100, 92],
+            Ground::Wetland => [92, 116, 88],
+        };
+        srgb.map(|c| {
+            let c = c as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    }
+
+    fn of_area(k: AreaKind) -> Option<Ground> {
+        use AreaKind::*;
+        Some(match k {
+            Water => Ground::Water,
+            Forest => Ground::Forest,
+            Grass | Park | Pitch | Cemetery | Allotments | School => Ground::Grass,
+            Meadow => Ground::Meadow,
+            Farmland | Orchard | Vineyard => Ground::Farmland,
+            Scrub | Heath => Ground::Scrub,
+            Wetland => Ground::Wetland,
+            Sand => Ground::Sand,
+            Rock => Ground::Rock,
+            Residential | Commercial => Ground::Urban,
+            Industrial | Railway | Construction => Ground::Industrial,
+            Parking | Plaza => Ground::Paved,
+            Bridge => return None,
+        })
+    }
+
+    /// Larger wins when areas overlap (water above forest above landuse).
+    fn priority(self) -> u8 {
+        match self {
+            Ground::Urban | Ground::Industrial | Ground::Farmland => 1,
+            Ground::Grass | Ground::Meadow | Ground::Scrub | Ground::Wetland => 2,
+            Ground::Forest | Ground::Sand | Ground::Rock => 3,
+            Ground::Paved => 4,
+            Ground::Water => 5,
+            Ground::Path | Ground::Rail | Ground::Asphalt => 6,
+        }
+    }
+}
+
+/// Placement of a raster: cell `(ix, iy)` is centred at
+/// `origin + ((ix + 0.5) * spacing, (iy + 0.5) * spacing)`; row 0 is south.
+#[derive(Debug, Clone, Copy)]
+pub struct Spec {
+    pub origin: Local,
+    pub spacing: f64,
+    pub nx: usize,
+    pub ny: usize,
+}
+
+impl Spec {
+    fn center(&self, ix: usize, iy: usize) -> Local {
+        Local::new(
+            self.origin.x + (ix as f64 + 0.5) * self.spacing,
+            self.origin.y + (iy as f64 + 0.5) * self.spacing,
+        )
+    }
+}
+
+/// One ground class per cell.
+pub struct GroundGrid {
+    pub spec: Spec,
+    pub data: Vec<Ground>,
+}
+
+impl GroundGrid {
+    pub fn get(&self, ix: usize, iy: usize) -> Ground {
+        self.data[iy * self.spec.nx + ix]
+    }
+}
+
+/// Fill every sample whose centre is inside `poly` (even-odd, holes respected).
+fn fill_polygon(hf: &Spec, poly: &Polygon<f64>, mut put: impl FnMut(usize, usize)) {
+    let rings: Vec<&LineString<f64>> = std::iter::once(poly.exterior()).chain(poly.interiors()).collect();
+    let (mut ymin, mut ymax) = (f64::MAX, f64::MIN);
+    for c in poly.exterior().0.iter() {
+        ymin = ymin.min(c.y);
+        ymax = ymax.max(c.y);
+    }
+    let s = hf.spacing;
+    let iy0 = (((ymin - hf.origin.y) / s - 0.5).ceil().max(0.0)) as usize;
+    let iy1 = (((ymax - hf.origin.y) / s - 0.5).floor()).min(hf.ny as f64 - 1.0);
+    if iy1 < 0.0 {
+        return;
+    }
+    let mut xs: Vec<f64> = Vec::new();
+    for iy in iy0..=iy1 as usize {
+        let y = hf.origin.y + (iy as f64 + 0.5) * s;
+        xs.clear();
+        for r in &rings {
+            for w in r.0.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                if (a.y <= y) != (b.y <= y) {
+                    xs.push(a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x));
+                }
+            }
+        }
+        xs.sort_by(f64::total_cmp);
+        for pair in xs.chunks(2) {
+            if pair.len() < 2 {
+                break;
+            }
+            let x0 = ((pair[0] - hf.origin.x) / s - 0.5).ceil().max(0.0) as usize;
+            let x1 = ((pair[1] - hf.origin.x) / s - 0.5).floor();
+            if x1 < 0.0 {
+                continue;
+            }
+            for ix in x0..=(x1 as usize).min(hf.nx - 1) {
+                put(ix, iy);
+            }
+        }
+    }
+}
+
+/// Stamp a band of `half` metres around a polyline.
+fn fill_band(hf: &Spec, pts: &[Local], half: f64, mut put: impl FnMut(usize, usize)) {
+    let s = hf.spacing;
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len2 = (dx * dx + dy * dy).max(1e-12);
+        let x0 = ((a.x.min(b.x) - half - hf.origin.x) / s).floor().max(0.0) as usize;
+        let x1 = ((a.x.max(b.x) + half - hf.origin.x) / s).ceil();
+        let y0 = ((a.y.min(b.y) - half - hf.origin.y) / s).floor().max(0.0) as usize;
+        let y1 = ((a.y.max(b.y) + half - hf.origin.y) / s).ceil();
+        if x1 < 0.0 || y1 < 0.0 {
+            continue;
+        }
+        for iy in y0..=(y1 as usize).min(hf.ny - 1) {
+            for ix in x0..=(x1 as usize).min(hf.nx - 1) {
+                let p = hf.center(ix, iy);
+                let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0);
+                let (qx, qy) = (a.x + t * dx - p.x, a.y + t * dy - p.y);
+                if qx * qx + qy * qy <= half * half {
+                    put(ix, iy);
+                }
+            }
+        }
+    }
+}
+
+/// Rasterise areas, then roads and railways on top.
+pub fn classify(map: &MapData, spec: Spec) -> GroundGrid {
+    let hf = &spec;
+    let mut data = vec![Ground::Grass; hf.nx * hf.ny];
+    let mut prio = vec![0u8; hf.nx * hf.ny];
+    let nx = hf.nx;
+    let put = |g: Ground| {
+        let p = g.priority();
+        move |data: &mut Vec<Ground>, prio: &mut Vec<u8>, ix: usize, iy: usize| {
+            let i = iy * nx + ix;
+            if p >= prio[i] {
+                prio[i] = p;
+                data[i] = g;
+            }
+        }
+    };
+    for a in &map.areas {
+        if a.layer < 0 {
+            continue;
+        }
+        if let Some(g) = Ground::of_area(a.kind) {
+            let f = put(g);
+            fill_polygon(hf, &a.polygon, |ix, iy| f(&mut data, &mut prio, ix, iy));
+        }
+    }
+    // Ground under buildings: paved, so the base of walls never sits on grass.
+    for b in &map.buildings {
+        let f = put(Ground::Paved);
+        fill_polygon(hf, &b.outline, |ix, iy| f(&mut data, &mut prio, ix, iy));
+    }
+    for e in &map.roads.edges {
+        if e.tunnel || e.bridge || e.layer != 0 {
+            continue;
+        }
+        let g = match e.class {
+            RoadClass::Footway
+            | RoadClass::Path
+            | RoadClass::Track
+            | RoadClass::Steps
+            | RoadClass::Cycleway => Ground::Path,
+            RoadClass::Pedestrian => Ground::Paved,
+            _ => Ground::Asphalt,
+        };
+        let f = put(g);
+        fill_band(hf, &e.points, (e.width * 0.5).max(0.75), |ix, iy| {
+            f(&mut data, &mut prio, ix, iy)
+        });
+    }
+    for l in &map.lines {
+        use tm_mapdata::LineKind::*;
+        if l.tunnel || l.bridge {
+            continue;
+        }
+        let (g, half) = match l.kind {
+            Rail | Tram | LightRail | NarrowGauge => (Ground::Rail, 1.8),
+            River | Canal | Stream | Ditch => (Ground::Water, (l.size * 0.5).max(0.75)),
+            _ => continue,
+        };
+        let f = put(g);
+        fill_band(hf, &l.points, half, |ix, iy| f(&mut data, &mut prio, ix, iy));
+    }
+    GroundGrid { spec, data }
+}
+
+fn srgb8(c: [f32; 3]) -> [u8; 3] {
+    c.map(|v| {
+        let s = if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (s.clamp(0.0, 1.0) * 255.0).round() as u8
+    })
+}
+
+/// Small deterministic brightness variation so flat colours do not look flat.
+fn jitter(ix: usize, iy: usize, seed: u64) -> f32 {
+    let mut h = (ix as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (iy as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+        ^ seed;
+    h ^= h >> 29;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 32;
+    1.0 + ((h & 0xFFFF) as f32 / 65535.0 - 0.5) * 0.08
+}
+
+/// RGB (sRGB, 8 bit) texture for one chunk, `px` pixels per side, row 0 north.
+/// The ground grid must start at the south-west corner of chunk `first`.
+pub fn chunk_texture(
+    g: &GroundGrid,
+    grid: &ChunkGrid,
+    first: ChunkId,
+    id: ChunkId,
+    px: usize,
+    seed: u64,
+) -> Vec<u8> {
+    let table = Ground::ALL.map(Ground::color);
+    let gx0 = (id.x - first.x) as usize * px;
+    let gy0 = (id.y - first.y) as usize * px;
+    debug_assert!((grid.size / g.spec.spacing - px as f64).abs() < 1e-9);
+    let mut out = vec![0u8; px * px * 3];
+    out.par_chunks_mut(px * 3).enumerate().for_each(|(row, line)| {
+        let iy = gy0 + (px - 1 - row);
+        for x in 0..px {
+            let ix = gx0 + x;
+            let k = jitter(ix, iy, seed);
+            let c = table[g.get(ix, iy) as usize].map(|v| v * k);
+            line[x * 3..x * 3 + 3].copy_from_slice(&srgb8(c));
+        }
+    });
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geo::polygon;
+
+    #[test]
+    fn fills_polygon_with_hole() {
+        let hf = Spec {
+            origin: Local::new(-0.5, -0.5),
+            spacing: 1.0,
+            nx: 11,
+            ny: 11,
+        };
+        let p = polygon!(
+            exterior: [(x: 0.5, y: 0.5), (x: 9.5, y: 0.5), (x: 9.5, y: 9.5), (x: 0.5, y: 9.5), (x: 0.5, y: 0.5)],
+            interiors: [[(x: 3.5, y: 3.5), (x: 6.5, y: 3.5), (x: 6.5, y: 6.5), (x: 3.5, y: 6.5), (x: 3.5, y: 3.5)]],
+        );
+        let mut n = 0;
+        fill_polygon(&hf, &p, |_, _| n += 1);
+        assert_eq!(n, 81 - 9);
+        let mut m = 0;
+        fill_band(
+            &hf,
+            &[Local::new(0.0, 5.0), Local::new(10.0, 5.0)],
+            1.0,
+            |_, _| m += 1,
+        );
+        assert_eq!(m, 33);
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "tm-geom"
-description = "Terramesh: Geometry builders: terrain, roads, buildings, roofs, vegetation"
+description = "Terramesh: mesh generation (terrain, and later roads, buildings, water)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,10 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+tm-core.workspace = true
+tm-mapdata.workspace = true
+geo.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true

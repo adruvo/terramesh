@@ -1,6 +1,6 @@
 [package]
 name = "tm-export"
-description = "Terramesh: glTF/GLB writer, engine profiles, heightmaps, credits"
+description = "Terramesh: GLB writer and engine export profiles"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,10 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+tm-geom.workspace = true
+serde_json.workspace = true
+png.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

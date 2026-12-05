@@ -7,6 +7,7 @@ pub mod chunk;
 pub mod credits;
 pub mod error;
 pub mod geo;
+pub mod grid;
 pub mod projection;
 pub mod settings;
 
@@ -14,5 +15,6 @@ pub use chunk::{ChunkGrid, ChunkId};
 pub use credits::{Credits, DataSource};
 pub use error::{Error, Result};
 pub use geo::{Bbox, LatLon, Local};
+pub use grid::Heightfield;
 pub use projection::Projection;
 pub use settings::Settings;

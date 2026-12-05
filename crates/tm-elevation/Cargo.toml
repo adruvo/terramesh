@@ -1,6 +1,6 @@
 [package]
 name = "tm-elevation"
-description = "Terramesh: Elevation providers and heightfields"
+description = "Terramesh: elevation sources (Copernicus GLO-30, local GeoTIFF) and resampling"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,12 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+tm-core.workspace = true
+tm-cache.workspace = true
+tiff.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

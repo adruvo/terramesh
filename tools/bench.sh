@@ -5,7 +5,7 @@ set -euo pipefail
 bin=$1; out=$2
 mkdir -p "$out"
 while read -r name bbox; do
-  "$bin" generate --bbox "$bbox" --osm "fixtures/$name.osm.pbf" --out "$out/$name" --benchmark --benchmark-json "$out/$name.json"
+  "$bin" generate --bbox "$bbox" --osm "fixtures/$name.osm.pbf" --dem "fixtures/$name.dem.tif" --out "$out/$name" --benchmark --benchmark-json "$out/$name.json"
 done <<'LIST'
 old-town 17.100,48.138,17.118,48.150
 hilly-town 18.885,48.440,18.920,48.465

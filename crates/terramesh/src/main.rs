@@ -80,9 +80,18 @@ struct GenerateArgs {
     /// Target engine: godot, unity, unreal, blender.
     #[arg(long, default_value = "godot")]
     profile: Profile,
-    /// Chunk size in metres.
+    /// Chunk size in metres (chunk size / terrain spacing must be a power of two).
     #[arg(long, default_value_t = 256.0)]
     chunk_size: f64,
+    /// Terrain grid spacing in metres.
+    #[arg(long, default_value_t = 2.0)]
+    terrain_spacing: f64,
+    /// Mesh quality: fast, normal, high.
+    #[arg(long, default_value = "normal")]
+    quality: Quality,
+    /// Local elevation GeoTIFF(s) in lon/lat. Without it Copernicus GLO-30 is downloaded.
+    #[arg(long)]
+    dem: Vec<PathBuf>,
     /// Seed for random choices.
     #[arg(long, default_value_t = 0)]
     seed: u64,
@@ -191,16 +200,37 @@ fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
     Ok(())
 }
 
+/// Ground texture resolution in metres per pixel.
+const GROUND_TEXEL_M: f64 = 1.0;
+
 fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
+    use rayon::prelude::*;
+    use tm_core::{ChunkGrid, Heightfield, Local};
+    use tm_export::{GlbBuilder, MaterialDesc};
+    use tm_geom::{Mesh, ground, rtin::Rtin, terrain};
+
     let settings = Settings {
         profile: args.profile,
-        quality: Quality::Normal,
+        quality: args.quality,
         chunk_size: args.chunk_size,
+        terrain_spacing_m: args.terrain_spacing,
         seed: args.seed,
         buffer_m: args.input.buffer,
         ..Settings::default()
     };
     settings.validate()?;
+    let grid = ChunkGrid::new(settings.chunk_size);
+    let cells = terrain::cells_per_chunk(&grid, settings.terrain_spacing_m).with_context(|| {
+        format!(
+            "chunk size {} / terrain spacing {} must be a power of two",
+            settings.chunk_size, settings.terrain_spacing_m
+        )
+    })?;
+    let max_error = match settings.quality {
+        Quality::Fast => 1.0,
+        Quality::Normal => 0.3,
+        Quality::High => 0.1,
+    };
     let style = load_style(args.input.style.as_deref())?;
     std::fs::create_dir_all(&args.out).with_context(|| format!("creating {}", args.out.display()))?;
 
@@ -212,8 +242,18 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     let mut source = None;
     let mut osm = None;
     let mut map: Option<MapData> = None;
+    let mut hf: Option<Heightfield> = None;
+    let mut ground_grid: Option<ground::GroundGrid> = None;
+    let mut chunk_ids = Vec::new();
+    let mut meshes: Vec<Mesh> = Vec::new();
+    let mut textures: Vec<Vec<u8>> = Vec::new();
+    let mut tex_px = 0u32;
+    let elevation = if args.dem.is_empty() {
+        tm_elevation::Source::Copernicus
+    } else {
+        tm_elevation::Source::Local(args.dem.clone())
+    };
 
-    // Ground, Chunks and the meshes in Export are filled in by M2-M7.
     for stage in Stage::ALL {
         timings.measure(stage, || -> Result<()> {
             match stage {
@@ -225,20 +265,93 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     osm = Some(parse(source.take().expect("acquired"), read_box)?);
                 }
                 Stage::MapData => {
-                    map = Some(tm_mapdata::build(
-                        osm.as_ref().expect("parsed"),
-                        bbox,
-                        settings.buffer_m,
-                        &style,
-                    ));
+                    let m = tm_mapdata::build(osm.as_ref().expect("parsed"), bbox, settings.buffer_m, &style);
+                    osm = None;
+                    map = Some(m);
+                }
+                Stage::Ground => {
+                    let m = map.as_ref().expect("map built");
+                    let (lo, hi) = m.local_extent();
+                    chunk_ids = grid.covering(lo, hi);
+                    let first = chunk_ids[0];
+                    let last = *chunk_ids.last().expect("at least one chunk");
+                    let nx = (last.x - first.x + 1) as usize * cells + 1;
+                    let ny = (last.y - first.y + 1) as usize * cells + 1;
+                    let origin: Local = grid.origin(first);
+                    let loaded = tm_elevation::load(
+                        &elevation,
+                        cache,
+                        &projection,
+                        origin,
+                        settings.terrain_spacing_m,
+                        nx,
+                        ny,
+                    )?;
+                    if loaded.filled > 0 {
+                        tracing::info!(samples = loaded.filled, "filled elevation gaps");
+                    }
+                    credits.add(loaded.source);
+                    let px = (grid.size / GROUND_TEXEL_M).round() as usize;
+                    let spec = ground::Spec {
+                        origin,
+                        spacing: GROUND_TEXEL_M,
+                        nx: (last.x - first.x + 1) as usize * px,
+                        ny: (last.y - first.y + 1) as usize * px,
+                    };
+                    ground_grid = Some(ground::classify(m, spec));
+                    hf = Some(loaded.heightfield);
+                }
+                Stage::Chunks => {
+                    let h = hf.as_ref().expect("ground built");
+                    let rtin = Rtin::new(cells + 1);
+                    let first = chunk_ids[0];
+                    let g = ground_grid.as_ref().expect("ground classified");
+                    let px = g.spec.nx / ((chunk_ids.last().expect("chunks").x - first.x + 1) as usize);
+                    let built: Vec<(Mesh, Vec<u8>)> = chunk_ids
+                        .par_iter()
+                        .map(|id| {
+                            (
+                                terrain::chunk_mesh(h, &rtin, &grid, first, *id, max_error),
+                                ground::chunk_texture(g, &grid, first, *id, px, settings.seed),
+                            )
+                        })
+                        .collect();
+                    tex_px = px as u32;
+                    (meshes, textures) = built.into_iter().unzip();
                 }
                 Stage::Export => {
+                    let mut glb = GlbBuilder::new();
+                    let root = glb.add_node("terramesh_level", None, [0.0; 3], None);
+                    let mut chunks_json = Vec::new();
+                    for ((id, mesh), tex) in chunk_ids.iter().zip(&meshes).zip(&textures) {
+                        let o = grid.origin(*id);
+                        let name = format!("chunk_{}_{}", id.x, id.y);
+                        let node = glb.add_node(&name, None, [o.x, 0.0, -o.y], Some(root));
+                        let t = glb.add_texture_rgb(&format!("{name}_ground"), tex, tex_px, tex_px);
+                        let mut mat = MaterialDesc::matte(&format!("{name}_ground"), [1.0, 1.0, 1.0, 1.0]);
+                        mat.texture = Some(t);
+                        let mat = glb.add_material(&mat);
+                        let m = glb.add_mesh(&format!("{name}_terrain"), mesh, mat);
+                        glb.add_node("terrain", m, [0.0; 3], Some(node));
+                        chunks_json.push(serde_json::json!({
+                            "id": [id.x, id.y],
+                            "origin": [o.x, o.y],
+                            "terrain_triangles": mesh.triangle_count(),
+                        }));
+                    }
+                    let generator = format!("terramesh {}", env!("CARGO_PKG_VERSION"));
+                    glb.write(&args.out.join("level.glb"), &generator, &credits.short())?;
+                    let (hmin, hmax) = hf.as_ref().map(|h| h.min_max()).unwrap_or((0.0, 0.0));
                     let manifest = serde_json::json!({
-                        "generator": format!("terramesh {}", env!("CARGO_PKG_VERSION")),
+                        "generator": generator,
                         "bbox": bbox,
                         "projection": projection,
                         "settings": settings,
-                        "chunks": [],
+                        "axes": "glTF: +x east, +y up, -z north; chunk origin = south-west corner",
+                        "height_range": [hmin, hmax],
+                        "chunk_size": grid.size,
+                        "chunks": chunks_json,
+                        "files": {"level": "level.glb"},
                     });
                     std::fs::write(
                         args.out.join("manifest.json"),
@@ -246,7 +359,6 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     )?;
                     std::fs::write(args.out.join("CREDITS.txt"), credits.text())?;
                 }
-                _ => {}
             }
             Ok(())
         })?;
@@ -255,6 +367,8 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     if let Some(m) = &map {
         println!("{}", m.summary());
     }
+    let tris: usize = meshes.iter().map(Mesh::triangle_count).sum();
+    println!("{} chunks, {} terrain triangles", chunk_ids.len(), tris);
     if args.benchmark {
         eprint!("{}", timings.table());
     }

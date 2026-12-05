@@ -45,7 +45,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Result:** all three fixtures build; Bratislava 17.07,48.12,17.14,48.165 parses in 4.4 s and builds the map model in 0.3 s (200 MB peak RAM); ring assembly tests cover reversed pieces, holes, gaps, missing members and orphan inners; a fixture test compares two full runs. Decisions in `docs/adr/0002-osm-input-and-map-model.md`.
 
-## M2 - Terrain and first level (about 2 weeks)
+## M2 - Terrain and first level (about 2 weeks) - done 2026-12-05
 
 - `tm-elevation`: Copernicus GLO-30 COG range reads, Mapterhorn PMTiles reader with licence allowlist from `attribution.json`, AWS Terrarium fallback, local GeoTIFF; resampling; postprocess (NaN fill, outliers).
 - `tm-geom` terrain: RTIN per chunk, full-resolution borders, normals from full field, skirts option.
@@ -53,6 +53,8 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 - Ground material from landuse and WorldCover as vertex colours or a simple splat texture.
 
 **Done when:** `terramesh generate` writes a terrain GLB that imports cleanly into Godot, Unity, Unreal and Blender; no seams between chunks; first screenshots committed. **This is the first public demo.**
+
+**Result:** 25 km² of Bratislava (440 chunks, 1.06 M triangles, 256 px ground texture per chunk) generates in 5.2 s with a cached tile, 7 s including the Copernicus download; GLBs pass the Khronos validator with no errors or warnings and import in Godot 4.7 and Blender 5.2 (`docs/screenshots/m2-*.jpg`). Unity and Unreal imports move to M9; Mapterhorn and Terrarium to M8; WorldCover to M6. See `docs/adr/0003-terrain-and-glb.md`.
 
 ## M3 - Buildings (about 2 weeks)
 

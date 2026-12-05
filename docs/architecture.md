@@ -96,6 +96,7 @@ Missing tags are the normal case (only about 5% of buildings have a height). Def
 ### Terrain
 - Heightfield first, mesh second. Conforming (roads, water) edits the raster, so it is fast and simple.
 - RTIN per chunk with forced full-resolution borders (no seams) and normals from the full-resolution field. Delatin as `--quality high`.
+- Ground colour is a per-chunk texture (1 m per pixel) rasterised from areas, roads and building footprints, not vertex colours (ADR 0003).
 - Elevation priority: local GeoTIFF/LiDAR if given, else Mapterhorn (licence allowlist), else Copernicus GLO-30, else AWS Terrarium.
 
 ### Roads

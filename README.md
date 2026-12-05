@@ -10,12 +10,18 @@ Status: early development (milestone M1 of [docs/plan.md](docs/plan.md)). Archit
 
 ```
 cargo build --release
-# local extract (or omit --osm to download the smallest Geofabrik extract)
-target/release/terramesh generate --bbox 17.100,48.138,17.118,48.150 --osm fixtures/old-town.osm.pbf --out out/old-town --benchmark
+# local extract and DEM (omit --osm / --dem to download Geofabrik and Copernicus data)
+target/release/terramesh generate --bbox 17.100,48.138,17.118,48.150 --osm fixtures/old-town.osm.pbf --dem fixtures/old-town.dem.tif --out out/old-town --benchmark
 # map model as GeoJSON, for checking the data in QGIS or geojson.io
 target/release/terramesh inspect --bbox 17.100,48.138,17.118,48.150 --osm fixtures/old-town.osm.pbf --out old-town.geojson
 target/release/terramesh cache info
 ```
+
+## Screenshots
+
+![Bratislava, 25 km², Godot](docs/screenshots/m2-bratislava-25km2-godot.jpg)
+
+Screenshots are made with `tools/screenshots` (Godot and Blender, scripted).
 
 ## Licence
 

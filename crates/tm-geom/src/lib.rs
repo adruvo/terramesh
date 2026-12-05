@@ -1,3 +1,12 @@
-//! Geometry builders: terrain, roads, buildings, roofs, vegetation.
+//! Mesh generation for Terramesh.
 //!
-//! Part of Terramesh, see `docs/architecture.md`. Filled in by later milestones.
+//! - [`mesh::Mesh`]: the engine-independent triangle mesh handed to the exporter.
+//! - [`rtin`]: terrain meshing per chunk (right-triangulated irregular network).
+//! - [`ground`]: ground classes rasterised from map areas, used for colours.
+
+pub mod ground;
+pub mod mesh;
+pub mod rtin;
+pub mod terrain;
+
+pub use mesh::Mesh;
