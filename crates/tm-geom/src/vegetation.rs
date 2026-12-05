@@ -273,12 +273,12 @@ fn clear_ok(g: &GroundGrid, p: Local, r: f64) -> bool {
 pub const PALETTE_SIZE: usize = 32;
 const PALETTE: [[u8; 3]; 16] = [
     [92, 66, 44],    // 0 bark
-    [78, 116, 52],   // 1 broadleaf
-    [96, 132, 58],   // 2 broadleaf light
-    [64, 100, 46],   // 3 broadleaf dark
-    [44, 78, 50],    // 4 conifer
-    [36, 66, 44],    // 5 conifer dark
-    [88, 112, 56],   // 6 bush
+    [80, 106, 52],   // 1 broadleaf
+    [102, 126, 62],  // 2 broadleaf light
+    [62, 88, 44],    // 3 broadleaf dark
+    [42, 70, 46],    // 4 conifer
+    [30, 54, 36],    // 5 conifer dark
+    [76, 98, 50],    // 6 bush
     [70, 72, 76],    // 7 metal
     [236, 228, 200], // 8 lamp glass
     [128, 92, 60],   // 9 wood
@@ -334,20 +334,30 @@ fn model(kind: Kind, variant: u64) -> Model {
     let mut m = Model(Vec::new());
     match kind {
         Kind::Broadleaf => {
+            // Crown as two cones meeting at its widest ring, one colour so the ring shares
+            // vertices and smooth normals round it off (the light shades the underside). Three silhouettes: round, tall, wide. 18 triangles.
+            let (t, r, z0, z1, z2) = match variant % 3 {
+                0 => (3.0, 3.0, -0.6, 2.2, 5.8),
+                1 => (3.2, 2.3, -0.4, 2.8, 7.4),
+                _ => (2.6, 3.5, -0.8, 1.6, 4.8),
+            };
+            prism(&mut m, 3, 0.3, 0.16, 0.0, t + 1.0, 0, false);
             let c = 1 + (variant % 3) as usize;
-            // 18 triangles: 3-sided trunk, crown as a 6-sided bipyramid.
-            prism(&mut m, 3, 0.3, 0.2, 0.0, 3.4, 0, false);
-            prism(&mut m, 6, 0.0, 3.2, 2.6, 5.6, c, false);
-            prism(&mut m, 6, 3.2, 0.0, 5.6, 9.0, c, false);
+            prism(&mut m, 6, 0.0, r, t + z0, t + z1, c, false);
+            prism(&mut m, 6, r, 0.0, t + z1, t + z2, c, false);
         }
         Kind::Conifer => {
-            let c = 4 + (variant % 2) as usize;
+            // Spruce: three stacked four-sided tiers. 18 triangles.
+            let s = 1.0 + (variant % 3) as f64 * 0.08;
             prism(&mut m, 3, 0.25, 0.15, 0.0, 2.0, 0, false);
-            prism(&mut m, 6, 2.5, 0.0, 1.6, 8.0, c, false);
-            prism(&mut m, 6, 1.8, 0.0, 6.0, 12.5, c, false);
+            let colour = 4 + (variant % 2) as usize;
+            for (r, z0, z1) in [(2.7, 1.4, 6.0), (2.1, 4.2, 9.0), (1.4, 7.2, 12.0)] {
+                prism(&mut m, 4, r * s, 0.0, z0, z1 * s, colour, false);
+            }
         }
         Kind::Bush => {
-            prism(&mut m, 5, 1.2, 0.0, 0.0, 1.6, 6, false);
+            prism(&mut m, 5, 0.0, 1.3, 0.0, 0.7, 6, false);
+            prism(&mut m, 5, 1.3, 0.0, 0.7, 1.7, 6, false);
         }
         Kind::StreetLamp => {
             prism(&mut m, 4, 0.08, 0.06, 0.0, 5.5, 7, false);

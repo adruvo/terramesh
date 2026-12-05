@@ -249,7 +249,7 @@ fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
 /// Building materials created on first use, sharing the procedural textures.
 #[derive(Default)]
 struct Materials {
-    textures: std::collections::BTreeMap<u8, usize>,
+    textures: std::collections::BTreeMap<tm_export::textures::Kind, TextureSet>,
     materials: std::collections::BTreeMap<tm_geom::building::MatKey, usize>,
     roads: std::collections::BTreeMap<tm_geom::road::RoadMat, usize>,
     water: Option<usize>,
@@ -257,28 +257,62 @@ struct Materials {
     collision: Option<usize>,
 }
 
+/// Texture indices of one procedural PBR texture set in the GLB.
+#[derive(Clone, Copy)]
+struct TextureSet {
+    albedo: usize,
+    normal: usize,
+    metallic_roughness: usize,
+}
+
+impl TextureSet {
+    fn apply(self, desc: &mut tm_export::MaterialDesc) {
+        desc.texture = Some(self.albedo);
+        desc.normal_texture = Some(self.normal);
+        desc.metallic_roughness_texture = Some(self.metallic_roughness);
+    }
+}
+
 impl Materials {
+    /// Add the albedo, normal and metallic-roughness textures of `kind` once per export.
+    fn texture_set(
+        &mut self,
+        glb: &mut tm_export::GlbBuilder,
+        name: &str,
+        kind: tm_export::textures::Kind,
+    ) -> TextureSet {
+        use tm_export::textures as tx;
+        *self.textures.entry(kind).or_insert_with(|| {
+            let [albedo, normal, mr] = &tx::pbr(kind).png;
+            TextureSet {
+                albedo: glb.add_texture_png(name, albedo, true),
+                normal: glb.add_texture_png(&format!("{name}_normal"), normal, true),
+                metallic_roughness: glb.add_texture_png(&format!("{name}_mr"), mr, true),
+            }
+        })
+    }
+
     fn get(&mut self, glb: &mut tm_export::GlbBuilder, key: tm_geom::building::MatKey) -> usize {
         use tm_export::textures as tx;
         use tm_geom::building::{FacadeStyle, MatKey, RoofStyle};
         if let Some(m) = self.materials.get(&key) {
             return *m;
         }
-        type Make = fn() -> Vec<u8>;
-        let (slot, name, colour, make): (u8, &str, [u8; 3], Make) = match key {
+        let (name, colour, kind) = match key {
             MatKey::Facade(FacadeStyle::Residential, c) => {
-                (0, "facade_residential", c, tx::facade_residential)
+                ("facade_residential", c, tx::Kind::FacadeResidential)
             }
-            MatKey::Facade(FacadeStyle::Commercial, c) => (1, "facade_commercial", c, tx::facade_commercial),
-            MatKey::Facade(FacadeStyle::Industrial, c) => (2, "facade_industrial", c, tx::facade_industrial),
-            MatKey::Facade(FacadeStyle::Stone, c) => (3, "facade_stone", c, tx::facade_stone),
-            MatKey::Roof(RoofStyle::Tiles, c) => (4, "roof_tiles", c, tx::roof_tiles),
-            MatKey::Roof(RoofStyle::Flat, c) => (5, "roof_flat", c, tx::roof_flat),
+            MatKey::Facade(FacadeStyle::Commercial, c) => {
+                ("facade_commercial", c, tx::Kind::FacadeCommercial)
+            }
+            MatKey::Facade(FacadeStyle::Industrial, c) => {
+                ("facade_industrial", c, tx::Kind::FacadeIndustrial)
+            }
+            MatKey::Facade(FacadeStyle::Stone, c) => ("facade_stone", c, tx::Kind::FacadeStone),
+            MatKey::Roof(RoofStyle::Tiles, c) => ("roof_tiles", c, tx::Kind::RoofTiles),
+            MatKey::Roof(RoofStyle::Flat, c) => ("roof_flat", c, tx::Kind::RoofFlat),
         };
-        let tex = *self
-            .textures
-            .entry(slot)
-            .or_insert_with(|| glb.add_texture_rgb_repeat(name, &make(), tx::SIZE as u32, tx::SIZE as u32));
+        let set = self.texture_set(glb, name, kind);
         let lin = colour.map(|v| {
             let c = v as f32 / 255.0;
             if c <= 0.04045 {
@@ -291,8 +325,7 @@ impl Materials {
             &format!("{name}_{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2]),
             [lin[0], lin[1], lin[2], 1.0],
         );
-        desc.roughness = 0.9;
-        desc.texture = Some(tex);
+        set.apply(&mut desc);
         let id = glb.add_material(&desc);
         self.materials.insert(key, id);
         id
@@ -306,22 +339,18 @@ impl Materials {
         if let Some(m) = self.roads.get(&key) {
             return *m;
         }
-        type Make = fn() -> Vec<u8>;
-        let (slot, name, colour, make): (u8, &str, [f32; 3], Make) = match key {
-            RoadMat::Lanes => (10, "road_lanes", [1.0; 3], tx::lanes),
-            RoadMat::Asphalt => (11, "road_asphalt", [1.0; 3], tx::asphalt),
-            RoadMat::Paving => (12, "road_paving", [0.95, 0.9, 0.85], tx::paving),
-            RoadMat::Gravel => (13, "road_gravel", [1.0; 3], tx::gravel),
-            RoadMat::Sidewalk => (14, "sidewalk", [1.0; 3], tx::sidewalk),
-            RoadMat::Concrete => (15, "concrete", [1.0; 3], tx::concrete),
-            RoadMat::Rail => (16, "rail", [1.0; 3], tx::rail),
+        let (name, colour, kind) = match key {
+            RoadMat::Lanes => ("road_lanes", [1.0; 3], tx::Kind::Lanes),
+            RoadMat::Asphalt => ("road_asphalt", [1.0; 3], tx::Kind::Asphalt),
+            RoadMat::Paving => ("road_paving", [0.95, 0.9, 0.85], tx::Kind::Paving),
+            RoadMat::Gravel => ("road_gravel", [1.0; 3], tx::Kind::Gravel),
+            RoadMat::Sidewalk => ("sidewalk", [1.0; 3], tx::Kind::Sidewalk),
+            RoadMat::Concrete => ("concrete", [1.0; 3], tx::Kind::Concrete),
+            RoadMat::Rail => ("rail", [1.0; 3], tx::Kind::Rail),
         };
-        let tex = *self
-            .textures
-            .entry(slot)
-            .or_insert_with(|| glb.add_texture_rgb_repeat(name, &make(), tx::SIZE as u32, tx::SIZE as u32));
+        let set = self.texture_set(glb, name, kind);
         let mut desc = tm_export::MaterialDesc::matte(name, [colour[0], colour[1], colour[2], 1.0]);
-        desc.texture = Some(tex);
+        set.apply(&mut desc);
         let id = glb.add_material(&desc);
         self.roads.insert(key, id);
         id
@@ -483,6 +512,9 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
         ..Settings::default()
     };
     settings.validate()?;
+    // Procedural PBR textures are needed only at export: build them on a side
+    // thread meanwhile (cached per process, so the result is the same either way).
+    std::thread::spawn(tm_export::textures::prepare_all);
     let grid = ChunkGrid::new(settings.chunk_size);
     let cells = terrain::cells_per_chunk(&grid, settings.terrain_spacing_m).with_context(|| {
         format!(

@@ -633,7 +633,9 @@ pub fn meshes(
                 }
                 let o = grid.origin(id);
                 let mut m = Mesh::default();
-                strip(&mut m, &part, hw, -hw, SURFACE_LIFT, (0.0, u1), 8.0, o);
+                // Lane textures repeat every 8 m (dash pattern), other surfaces are 4 m tiles.
+                let v_scale = if mat == RoadMat::Lanes { 8.0 } else { 4.0 };
+                strip(&mut m, &part, hw, -hw, SURFACE_LIFT, (0.0, u1), v_scale, o);
                 v.push((id, mat, m));
                 if e.bridge {
                     let mut c = Mesh::default();
@@ -752,7 +754,7 @@ pub fn meshes(
         let mut m = Mesh::default();
         for w in ring.0.windows(2) {
             let (a, b) = (Local::new(w[0].x, w[0].y), Local::new(w[1].x, w[1].y));
-            let uv = |q: Local| [(q.x / 8.0) as f32, (-q.y / 8.0) as f32];
+            let uv = |q: Local| [(q.x / 4.0) as f32, (-q.y / 4.0) as f32];
             m.push_tri(
                 [gl(centre, h, o), gl(a, h, o), gl(b, h, o)],
                 [uv(centre), uv(a), uv(b)],

@@ -12,7 +12,7 @@ const U32: u32 = 5125;
 const ARRAY_BUFFER: u32 = 34962;
 const ELEMENT_ARRAY_BUFFER: u32 = 34963;
 
-/// A PBR material without textures.
+/// A glTF metallic-roughness material, optionally textured.
 #[derive(Debug, Clone)]
 pub struct MaterialDesc {
     pub name: String,
@@ -23,6 +23,13 @@ pub struct MaterialDesc {
     pub double_sided: bool,
     /// Base colour texture index from [`GlbBuilder::add_texture_rgb`].
     pub texture: Option<usize>,
+    /// Tangent-space normal map (linear, from [`GlbBuilder::add_texture_linear_repeat`]).
+    pub normal_texture: Option<usize>,
+    /// Strength of the normal map (glTF `normalTexture.scale`).
+    pub normal_scale: f32,
+    /// glTF metallic-roughness texture (G roughness, B metallic). When set,
+    /// the metallic and roughness factors are written as 1.0 so the texture is the value.
+    pub metallic_roughness_texture: Option<usize>,
 }
 
 impl MaterialDesc {
@@ -34,8 +41,25 @@ impl MaterialDesc {
             roughness: 0.95,
             double_sided: false,
             texture: None,
+            normal_texture: None,
+            normal_scale: 1.0,
+            metallic_roughness_texture: None,
         }
     }
+}
+
+/// Encode 8-bit RGB pixels (row 0 at the top) as PNG.
+pub fn encode_png_rgb(rgb: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let mut png_bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png_bytes, width, height);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Fast);
+        let mut w = enc.write_header().expect("png header to memory");
+        w.write_image_data(rgb).expect("png data to memory");
+    }
+    png_bytes
 }
 
 #[derive(Default)]
@@ -132,17 +156,20 @@ impl GlbBuilder {
         self.add_texture(name, rgb, width, height, true)
     }
 
+    /// Embed linear 8-bit RGB data (normal or metallic-roughness map) as a
+    /// repeating PNG texture. glTF reads these images as linear values.
+    pub fn add_texture_linear_repeat(&mut self, name: &str, rgb: &[u8], width: u32, height: u32) -> usize {
+        self.add_texture(name, rgb, width, height, true)
+    }
+
     fn add_texture(&mut self, name: &str, rgb: &[u8], width: u32, height: u32, repeat: bool) -> usize {
-        let mut png_bytes = Vec::new();
-        {
-            let mut enc = png::Encoder::new(&mut png_bytes, width, height);
-            enc.set_color(png::ColorType::Rgb);
-            enc.set_depth(png::BitDepth::Eight);
-            enc.set_compression(png::Compression::Fast);
-            let mut w = enc.write_header().expect("png header to memory");
-            w.write_image_data(rgb).expect("png data to memory");
-        }
-        let view = self.view(&png_bytes, None, None);
+        self.add_texture_png(name, &encode_png_rgb(rgb, width, height), repeat)
+    }
+
+    /// Embed an already encoded PNG (from [`encode_png_rgb`]) and return its
+    /// texture index. `repeat` picks the repeating sampler instead of clamping.
+    pub fn add_texture_png(&mut self, name: &str, png_bytes: &[u8], repeat: bool) -> usize {
+        let view = self.view(png_bytes, None, None);
         self.images
             .push(json!({"name": name, "bufferView": view, "mimeType": "image/png"}));
         // Sampler 0: linear filtering, clamp to edge (set in to_bytes).
@@ -152,19 +179,29 @@ impl GlbBuilder {
     }
 
     pub fn add_material(&mut self, m: &MaterialDesc) -> usize {
-        self.materials.push(json!({
+        let (metallic, roughness) = match m.metallic_roughness_texture {
+            Some(_) => (1.0, 1.0),
+            None => (m.metallic, m.roughness),
+        };
+        let mut mat = json!({
             "name": m.name,
             "pbrMetallicRoughness": {
                 "baseColorFactor": m.base_color,
-                "metallicFactor": m.metallic,
-                "roughnessFactor": m.roughness,
+                "metallicFactor": metallic,
+                "roughnessFactor": roughness,
             },
             "doubleSided": m.double_sided,
-        }));
+        });
         if let Some(tex) = m.texture {
-            self.materials.last_mut().expect("just pushed")["pbrMetallicRoughness"]["baseColorTexture"] =
-                json!({"index": tex});
+            mat["pbrMetallicRoughness"]["baseColorTexture"] = json!({"index": tex});
         }
+        if let Some(tex) = m.metallic_roughness_texture {
+            mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = json!({"index": tex});
+        }
+        if let Some(tex) = m.normal_texture {
+            mat["normalTexture"] = json!({"index": tex, "scale": m.normal_scale});
+        }
+        self.materials.push(mat);
         self.materials.len() - 1
     }
 
@@ -343,5 +380,41 @@ mod tests {
         assert_eq!(doc["images"][0]["mimeType"], "image/png");
         assert_eq!(&bytes[20 + jlen + 4..20 + jlen + 8], b"BIN\0");
         assert!(b.add_mesh("empty", &Mesh::default(), mat).is_none());
+        assert!(doc["materials"][0].get("normalTexture").is_none());
+    }
+
+    #[test]
+    fn writes_pbr_texture_slots() {
+        let mut b = GlbBuilder::new();
+        let px = [128u8, 128, 255, 128, 128, 255, 128, 128, 255, 128, 128, 255];
+        let albedo = b.add_texture_rgb_repeat("a", &px, 2, 2);
+        let normal = b.add_texture_linear_repeat("n", &px, 2, 2);
+        let mr = b.add_texture_linear_repeat("mr", &px, 2, 2);
+        let mut desc = MaterialDesc::matte("pbr", [0.5, 0.5, 0.5, 1.0]);
+        desc.texture = Some(albedo);
+        desc.normal_texture = Some(normal);
+        desc.normal_scale = 0.8;
+        desc.metallic_roughness_texture = Some(mr);
+        let mat = b.add_material(&desc);
+        let mesh = Mesh {
+            positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+            normals: vec![[0.0, 1.0, 0.0]; 3],
+            colors: vec![],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            indices: vec![0, 1, 2],
+        };
+        let m = b.add_mesh("m", &mesh, mat).unwrap();
+        b.add_node("m", Some(m), [0.0; 3], None);
+        let bytes = b.to_bytes("test", "(c) test").unwrap();
+        let jlen = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let doc: Value = serde_json::from_slice(&bytes[20..20 + jlen]).unwrap();
+        let m = &doc["materials"][0];
+        assert_eq!(m["normalTexture"]["index"], 1);
+        assert!((m["normalTexture"]["scale"].as_f64().unwrap() - 0.8).abs() < 1e-6);
+        let pbr = &m["pbrMetallicRoughness"];
+        assert_eq!(pbr["metallicRoughnessTexture"]["index"], 2);
+        assert_eq!(pbr["metallicFactor"], 1.0);
+        assert_eq!(pbr["roughnessFactor"], 1.0);
+        assert_eq!(doc["textures"][1]["sampler"], 1);
     }
 }

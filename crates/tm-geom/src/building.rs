@@ -80,17 +80,25 @@ pub fn parse_colour(v: &str) -> Option<[u8; 3]> {
     })
 }
 
+// Plaster tones of Central European towns: off-white, ochre, pale yellow, grey, peach.
 const PLASTER: [[u8; 3]; 8] = [
-    [232, 224, 208],
-    [225, 215, 190],
-    [240, 236, 226],
-    [214, 196, 170],
-    [205, 198, 186],
-    [230, 210, 180],
-    [212, 216, 214],
-    [236, 220, 196],
+    [226, 216, 194],
+    [214, 198, 166],
+    [232, 228, 216],
+    [206, 188, 156],
+    [198, 194, 184],
+    [222, 198, 160],
+    [210, 206, 196],
+    [226, 204, 182],
 ];
-const ROOF_TILES: [[u8; 3]; 4] = [[156, 76, 56], [128, 62, 48], [88, 86, 88], [112, 82, 64]];
+// Terracotta, dark red, anthracite, brown and weathered clay tiles.
+const ROOF_TILES: [[u8; 3]; 5] = [
+    [150, 72, 52],
+    [122, 60, 46],
+    [74, 72, 72],
+    [104, 78, 62],
+    [138, 86, 64],
+];
 
 fn hash(id: i64) -> u64 {
     let mut h = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -350,7 +358,7 @@ pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(Ma
             .as_deref()
             .and_then(parse_colour)
             .unwrap_or(match roof_style {
-                RoofStyle::Flat => [136, 134, 130],
+                RoofStyle::Flat => [118, 116, 112],
                 RoofStyle::Tiles => ROOF_TILES[((seed >> 8) % ROOF_TILES.len() as u64) as usize],
             });
         put(MatKey::Facade(style, quantise(wall_colour)), walls);

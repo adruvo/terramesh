@@ -1,6 +1,6 @@
 # Loads a GLB at runtime (GLTFDocument, no editor import), lights it, frames a camera on the
 # combined mesh AABB from the south-east and saves one PNG, then quits.
-# User args (after "--"): <in.glb> <out.png> [width] [height] [pitch_deg] [yaw_deg]
+# User args (after "--"): <in.glb> <out.png> [width] [height] [pitch_deg] [yaw_deg] [zoom]
 # Godot is Y-up like glTF; -Z is north, +X is east. yaw is a compass bearing (135 = south-east).
 extends Node
 
@@ -18,6 +18,8 @@ func _ready() -> void:
 	var h := int(args[3]) if args.size() > 3 else 900
 	var pitch := deg_to_rad(float(args[4]) if args.size() > 4 else 40.0)
 	var yaw := deg_to_rad(float(args[5]) if args.size() > 5 else 135.0)
+	# Optional: move this many times closer to the centre (close-ups for realism checks).
+	var zoom := float(args[6]) if args.size() > 6 else 1.0
 
 	var doc := GLTFDocument.new()
 	var state := GLTFState.new()
@@ -80,6 +82,11 @@ func _ready() -> void:
 	cam_pos -= fwd * dist * 0.06
 	dist *= 1.06
 	var diag := box.size.length()
+	if zoom > 1.0:
+		var target := box.get_center()
+		target.y = box.position.y + box.size.y * 0.15
+		dist /= zoom
+		cam_pos = target - fwd * dist
 
 	var cam := Camera3D.new()
 	cam.keep_aspect = Camera3D.KEEP_WIDTH
@@ -90,35 +97,54 @@ func _ready() -> void:
 	cam.global_transform = Transform3D(Basis.looking_at(fwd, up), cam_pos)
 	cam.current = true
 
-	# Sun from the south-west, 28 degrees high (same as the Blender tool).
+	# Lighting: keep in sync with examples/godot/addons/terramesh/runner.gd (_add_lighting).
+	# Sun from the south-west, 35 degrees high, warm; AgX tonemapping, SSAO + SSIL, aerial fog.
 	var sun := DirectionalLight3D.new()
-	sun.light_energy = 1.8
-	sun.light_color = Color(1.0, 0.96, 0.9)
-	sun.light_angular_distance = 1.5
+	sun.light_energy = 2.2
+	sun.light_color = Color(1.0, 0.94, 0.85)
+	sun.light_angular_distance = 0.8
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = dist + diag
-	sun.shadow_bias = 0.05
-	sun.shadow_normal_bias = 1.5
-	var sun_from := Vector3(-sin(deg_to_rad(45.0)), tan(deg_to_rad(28.0)), cos(deg_to_rad(45.0))).normalized()
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_max_distance = min(dist + diag, 4000.0)
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 1.0
+	var sun_from := Vector3(-sin(deg_to_rad(45.0)), tan(deg_to_rad(35.0)), cos(deg_to_rad(45.0))).normalized()
 	vp.add_child(sun)
 	sun.global_transform = Transform3D(Basis.looking_at(-sun_from, Vector3.UP), Vector3.ZERO)
 
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.25, 0.45, 0.8)
-	sky_mat.sky_horizon_color = Color(0.7, 0.78, 0.88)
-	sky_mat.ground_horizon_color = Color(0.7, 0.78, 0.88)
-	sky_mat.ground_bottom_color = Color(0.75, 0.8, 0.88)
+	sky_mat.sky_top_color = Color(0.3, 0.48, 0.78)
+	sky_mat.sky_horizon_color = Color(0.74, 0.8, 0.87)
+	sky_mat.sky_curve = 0.12
+	sky_mat.ground_horizon_color = Color(0.74, 0.8, 0.87)
+	sky_mat.ground_bottom_color = Color(0.42, 0.42, 0.4)
+	sky_mat.sun_angle_max = 20.0
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.4
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.ambient_light_energy = 0.9
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.1
 	env.ssao_enabled = true
-	env.ssao_radius = 4.0
+	env.ssao_radius = 2.0
+	env.ssao_intensity = 1.6
+	env.ssil_enabled = true
+	env.ssil_radius = 6.0
+	env.glow_enabled = true
+	env.glow_intensity = 0.25
+	env.glow_bloom = 0.03
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.72, 0.78, 0.86)
+	env.fog_density = 0.00012
+	env.fog_aerial_perspective = 0.6
+	env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.08
 	var we := WorldEnvironment.new()
 	we.environment = env
 	vp.add_child(we)

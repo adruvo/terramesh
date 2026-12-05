@@ -27,6 +27,12 @@ Date: 2026-12-05. Status: accepted.
    window bay by one storey, and two roof textures. Walls are near white and
    tinted by the material colour (tag `building:colour`, else a plaster palette
    chosen by id hash). Facade UVs are snapped to whole bays and storeys.
+   Every texture (facades, roofs and the road surfaces) is a 256 px PBR set
+   built from albedo, height and roughness layers: base colour, a tangent-space
+   normal map from the height field (OpenGL style, green up) and a glTF
+   metallic-roughness map, so windows read as recessed glass and roofs as tile
+   rows. The sets are generated in parallel on a side thread while the level
+   is built and cached per process (about 20-30 ms, off the export path).
    Colours are quantised to 5 bits per channel so materials are shared.
 6. **One building mesh per chunk** with one primitive per material; a building
    belongs to the chunk of an interior point of its outline.

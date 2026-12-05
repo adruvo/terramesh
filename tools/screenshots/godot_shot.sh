@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Screenshot a GLB in Godot 4 (Forward+). Runs windowed (a small window flashes) because
 # --headless uses a dummy renderer that cannot produce images.
-# Usage: tools/screenshots/godot_shot.sh <in.glb> <out.png> [width height [pitch yaw]]
+# Usage: tools/screenshots/godot_shot.sh <in.glb> <out.png> [width height [pitch yaw [zoom]]]
 # Override the Godot binary with GODOT=/path/to/godot.exe.
 set -euo pipefail
 if [ $# -lt 2 ]; then
-  echo "usage: $0 <in.glb> <out.png> [width height [pitch yaw]]" >&2
+  echo "usage: $0 <in.glb> <out.png> [width height [pitch yaw [zoom]]]" >&2
   exit 2
 fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

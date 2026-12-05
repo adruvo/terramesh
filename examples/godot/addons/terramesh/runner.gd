@@ -152,30 +152,69 @@ static func make_scene(dir: String, scene_name: String) -> String:
 	root.add_child(cam)
 	cam.owner = root
 	cam.look_at_from_position(centre + Vector3(-extent * 0.2, hr[1] - centre.y + extent * 0.45, extent * 0.55), centre)
-	var sun := DirectionalLight3D.new()
-	sun.name = "Sun"
-	sun.rotation_degrees = Vector3(-50, -35, 0)
-	sun.shadow_enabled = true
-	root.add_child(sun)
-	sun.owner = root
-	var env := WorldEnvironment.new()
-	env.name = "WorldEnvironment"
-	var e := Environment.new()
-	e.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.ground_bottom_color = Color(0.55, 0.62, 0.68)
-	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
-	sky.sky_material = sky_mat
-	e.sky = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.environment = e
-	root.add_child(env)
-	env.owner = root
+	_add_lighting(root, extent)
 	var scene := PackedScene.new()
 	scene.pack(root)
 	var path := dir.path_join(scene_name + ".tscn")
 	ResourceSaver.save(scene, path)
 	root.free()
 	return path
+
+
+## Sun, sky and post-processing for a realistic daylight look. Keep in sync with
+## tools/screenshots/godot/shot.gd. Shadows reach `extent` metres (at most 4 km).
+static func _add_lighting(root: Node3D, extent: float) -> void:
+	var sun := DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.light_energy = 2.2
+	sun.light_color = Color(1.0, 0.94, 0.85)
+	sun.light_angular_distance = 0.8
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_max_distance = minf(extent * 1.5, 4000.0)
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 1.0
+	# From the south-west (glTF: -z is north), 35 degrees above the horizon.
+	var sun_from := Vector3(-sin(deg_to_rad(45.0)), tan(deg_to_rad(35.0)), cos(deg_to_rad(45.0))).normalized()
+	sun.transform = Transform3D(Basis.looking_at(-sun_from, Vector3.UP), Vector3.ZERO)
+	root.add_child(sun)
+	sun.owner = root
+
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.3, 0.48, 0.78)
+	sky_mat.sky_horizon_color = Color(0.74, 0.8, 0.87)
+	sky_mat.sky_curve = 0.12
+	sky_mat.ground_horizon_color = Color(0.74, 0.8, 0.87)
+	sky_mat.ground_bottom_color = Color(0.42, 0.42, 0.4)
+	sky_mat.sun_angle_max = 20.0
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_energy = 0.9
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	e.tonemap_mode = Environment.TONE_MAPPER_AGX
+	e.tonemap_exposure = 1.1
+	e.ssao_enabled = true
+	e.ssao_radius = 2.0
+	e.ssao_intensity = 1.6
+	e.ssil_enabled = true
+	e.ssil_radius = 6.0
+	e.glow_enabled = true
+	e.glow_intensity = 0.25
+	e.glow_bloom = 0.03
+	e.fog_enabled = true
+	e.fog_light_color = Color(0.72, 0.78, 0.86)
+	e.fog_density = 0.00012
+	e.fog_aerial_perspective = 0.6
+	e.fog_sky_affect = 0.0
+	e.adjustment_enabled = true
+	e.adjustment_saturation = 1.08
+	var env := WorldEnvironment.new()
+	env.name = "WorldEnvironment"
+	env.environment = e
+	root.add_child(env)
+	env.owner = root
