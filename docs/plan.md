@@ -26,7 +26,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 ## M0 - Foundation (about 1 week)
 
 - Cargo workspace with the crates from the architecture (empty where not needed yet), MIT OR Apache-2.0, NOTICE.
-- CI on GitHub Actions: fmt, clippy (deny warnings), tests on Windows, Linux and macOS (Apple Silicon runner; Intel Mac covered by a cross-build check).
+- CI on GitHub Actions: fmt, clippy (deny warnings), tests on Windows, Linux and macOS (Apple Silicon runner; Intel Mac covered by a cross-build check). While the repository is private, macOS minutes count ten times against the free Actions quota, so the macOS job runs on main and weekly, not on every push; after going public in M10 it runs on every PR.
 - Benchmark harness: `terramesh --benchmark` prints per-stage time and peak RAM; CI job runs it on fixtures and posts the comparison.
 - Fixtures: three small `.osm.pbf` clips (dense old town: Bratislava Staré Mesto; hilly suburb; rural area with forest and river) plus elevation samples, under 20 MB total, with licence notes.
 - `tm-core`: Bbox, LatLon, Projection (local transverse Mercator, f64), chunk grid, Settings, credits registry.
@@ -124,7 +124,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 - Signing: Windows and macOS packages are unsigned at first, because Apple notarisation needs a paid developer account. The macOS install guide explains the one-time "Open anyway" step; Homebrew tap as an easier route. Notarisation can be added later if a sponsor or donation covers the fee.
 - Docs: README with screenshots and GIF, user guide per engine, CLI reference, data and licence page, contribution guide.
 - Example projects: one Godot scene and one Blender file built from a fixture.
-- Release checklist, changelog, version 1.0.0; switch repository to public when the owner approves.
+- Release checklist, changelog, version 1.0.0; switch the repository to public as open source (decided by the owner on 2026-12-05: publish at M10, not earlier).
 
 **Done when:** install from the release page and generate a level in Godot within 5 minutes on a clean machine, tested on Windows, Linux and macOS.
 
@@ -144,5 +144,4 @@ About 25 weeks of part-time work (estimate). M2 gives the first demo, M4 the fir
 ## Open questions
 
 - Final project name (Terramesh is a working name).
-- Whether to publish early (after M2 or M4) to gather feedback, or at 1.0.
 - Whether to pay for Apple notarisation later (smoother macOS install).
