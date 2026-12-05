@@ -1,0 +1,70 @@
+# Plan 3: fidelity to the real place (M19-M26)
+
+Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to reality as possible, and finish what earlier plans left open. Sources and reasons: [research-fidelity.md](research-fidelity.md).
+
+## Principles
+
+- Measured beats mapped beats modelled beats default. Every value records where it came from (tag, measurement, model, default), and the fidelity report counts them.
+- Nothing invented where data exists; where no data exists, the default must be plausible and is reported as a default.
+- Speed: a milestone may not slow the CI fixtures by more than 10 % without an ADR; new data is read per area (range reads, tiles, bbox APIs) and cached. Live-data runs may cost more when the gain is measured.
+- Licences: only open data that allows a redistributed derived level; every source used goes into CREDITS.txt; dl-de/by and CC BY data stay attributed per layer; no imagery is stored in exports, only derived values.
+- Milestone rules of [plan.md](plan.md) apply (done-when list, docs, benchmark, Godot and Blender screenshots, ADR, commit and push).
+
+## M19 - Fidelity report (measure first)
+
+- `tools/fidelity`: per fixture and test city, compare the level with independent references: building height vs national nDSM (SK, CZ), roof colour vs orthophoto, tree positions and heights vs a city register (Vienna), ground class vs orthophoto. Output: error metrics plus the share of values by provenance (tag, measured, model, default).
+- Provenance fields in the manifest (per building and tree, counts per chunk).
+- Done when: baseline numbers for old town, rural and one Vienna area are in docs/fidelity.md and CI keeps the provenance counts.
+
+## M20 - Real building heights
+
+- Overture buildings per area (GeoParquet range reads by `bbox`), joined to OSM by `sources[].record_id`; fills `height`, `num_floors`, `roof_shape` where OSM has none, measured sources before ML.
+- Height from national surface models where open (SK DMP, CZ DMP 1G, FR MNH): 90th percentile of nDSM inside the footprint; roof slope and ridge direction fitted where the shape is guessed.
+- EUBUCCO measured rows as a further fallback.
+- Done when: old-town building height error vs nDSM falls by at least half against M19, defaults under 10 % of buildings in SK test areas, CI fixtures within +10 %.
+
+## M21 - Real roofs (LoD2)
+
+- One CityGML/CityJSON LoD2 reader: 3DBAG (NL, bbox API), German states (national LoD2 profile, per-tile cache), swissBUILDINGS3D; the real roof replaces the guessed one, matched to the OSM footprint; layers keep their own credit.
+- Chimneys and dormers only from LoD2 or tags; lift the flat rule for large courtyard blocks where the skeleton works; glass curtain walls from `building:material=glass`; cornices on tagged historic buildings.
+- Done when: a Munich, a Rotterdam and a Zurich area show real roofs in Godot and Blender, roof-shape agreement with LoD2 measured in the fidelity report.
+
+## M22 - Real colours from orthophotos
+
+- Shared WMTS/XYZ fetcher with a source registry (area polygon, URL, zoom, attribution): AT, CZ, CH, NL, FR, ES and the open German states first; SK through EPSG:5514 (S-JTSK) tile maths.
+- Roof colour per building (bright-half median in the shrunk footprint), ground tint per texel, pitches, parking and roads; WorldCover Sentinel-2 composite as global ground fallback; tile-to-tile gain correction.
+- `--colours ortho|defaults`; only derived colours go into the export.
+- Done when: roof colour error vs orthophoto falls clearly against M19 in AT, CZ and SK areas; tiles fetched only where needed; live-data run cost stated in the ADR.
+
+## M23 - Trees as they are
+
+- Crown width per tree by region growing on the canopy model; crown height and shape from it.
+- Leaf type and genus everywhere: ForestPaths genus map (anonymous, CC BY 4.0) and, if the owner creates a free Copernicus Data Space account, HRL Dominant Leaf Type 2024.
+- City tree registers (Vienna, Berlin, Paris, Barcelona, NYC; Bratislava after its licence is checked): exact position, species, height and crown; they replace detected trees nearby.
+- Tree models per genus (spruce, pine, larch, beech, oak, lime, birch, poplar) instead of three silhouettes.
+- Done when: tree position and height error vs the Vienna register measured and improved against M19; crown widths vary with the data.
+
+## M24 - Streets as mapped (M15 leftovers)
+
+- Lane lines from `lanes`, `lanes:forward/backward`, stop lines at signals, turn arrows from `turn:lanes`, raised kerbs from `kerb`/`sidewalk`.
+- Dual carriageway merge, junction review cases #29 and #43, tunnel portals.
+- Power lines and towers, bus stops and shelters, street lamps already; all only where mapped.
+- Done when: the 50-junction review passes with the two open cases fixed; markings visible in the fixtures.
+
+## M25 - Land and water (M13 and M16 leftovers)
+
+- fiboa field parcels with crop type (CC0/CC BY sets only) for real field borders and crop textures.
+- Small Woody Features (hedgerows) when an anonymous route is confirmed.
+- Coastline robustness for gaps inside the area; water depth tint, optional transparency per profile, shore line.
+- Done when: a CZ or AT farmland area shows its real field pattern; a broken-coastline test passes.
+
+## M26 - Export and release 3.0
+
+- meshopt (opt-in per profile) and LOD siblings for large levels; KTX2 only if an engine needs it.
+- Docs, fidelity report in the README, release 3.0 after the owner agrees.
+- Done when: release published with the fidelity numbers.
+
+## Order and owner decisions
+
+Order: M19 first (numbers), then M20 and M22 (largest visible gain per cost), M23, M21, M24, M25, M26.
+Owner decisions needed: a free Copernicus Data Space account for HRL leaf type (M23; ForestPaths works without it); Unity and Unreal stay unverified (owner, 2026-12-06).
