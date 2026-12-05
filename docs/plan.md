@@ -115,7 +115,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Done when:** the speed targets from the architecture are met or the gap is explained; 100 km² finishes on a 16 GB machine; determinism test passes.
 
-## M9 - Desktop app (about 3 weeks) - built 2026-12-05 (ADR 0010); waiting for the test with a new user (owner)
+## M9 - Desktop app (about 3 weeks) - built 2026-12-05 (ADR 0010); runs on Windows, Linux and macOS (install test, M10); only the 2-minute test with a person who has not seen the app is left (owner)
 
 - Decision first (1-2 days): build the same preview in Tauri (three.js) and Bevy on the M8 large outputs, measure frame time, load time and binary size; record the decision in `docs/adr/`.
 - Map with search and area picking, area size and time estimate, presets (city block, district, landscape), engine profile, quality options, style defaults editor.
