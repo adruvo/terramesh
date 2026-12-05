@@ -36,10 +36,11 @@ pub enum Kind {
     Gravel,
     Concrete,
     Rail,
+    Zebra,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::FacadeResidential,
         Kind::FacadeCommercial,
         Kind::FacadeIndustrial,
@@ -57,6 +58,7 @@ impl Kind {
         Kind::Gravel,
         Kind::Concrete,
         Kind::Rail,
+        Kind::Zebra,
     ];
 }
 
@@ -79,7 +81,7 @@ pub struct Cached {
 }
 
 fn cache(kind: Kind) -> &'static OnceLock<Cached> {
-    static CACHE: [OnceLock<Cached>; 17] = [const { OnceLock::new() }; 17];
+    static CACHE: [OnceLock<Cached>; 18] = [const { OnceLock::new() }; 18];
     &CACHE[Kind::ALL.iter().position(|k| *k == kind).expect("kind is listed")]
 }
 
@@ -189,6 +191,7 @@ pub fn generate(kind: Kind) -> PbrSet {
         Kind::Gravel => gravel(),
         Kind::Concrete => concrete(),
         Kind::Rail => rail(),
+        Kind::Zebra => zebra(),
     }
 }
 
@@ -568,6 +571,25 @@ fn shopfront() -> PbrSet {
         p.blend(Px::new([0.55 + grain * 0.03; 3], 0.01, 0.85), plinth)
     });
     finish(&px, &Finish::rect(3.2, 3.0, 4.0))
+}
+
+/// Zebra crossing paint on asphalt: v runs across the road, 1 m per tile, a
+/// 50 cm bar then a 50 cm gap; u along the road (4 m), worn at the bar ends.
+fn zebra() -> PbrSet {
+    let px = layers(|x, y| {
+        let fine = vnoise(x, y, 2, 21) - 0.5;
+        let mid = vnoise(x, y, 8, 22) - 0.5;
+        let road = Px::new(
+            [0.3 + fine * 0.08 + mid * 0.04; 3],
+            fine * 0.002,
+            0.88 + fine * 0.08,
+        );
+        let d = (y as f32 + 0.5 - SIZE as f32 * 0.25).abs();
+        let bar = 1.0 - ((d - SIZE as f32 * 0.25 + 2.0) / 3.0).clamp(0.0, 1.0);
+        let wear = (vnoise(x, y, 16, 23) - 0.5).max(0.0) * 0.6;
+        road.blend(Px::new([0.86 + fine * 0.04; 3], 0.0008, 0.6), bar * (1.0 - wear))
+    });
+    finish(&px, &Finish::rect(4.0, 1.0, 6.0))
 }
 
 fn roof_flat() -> PbrSet {

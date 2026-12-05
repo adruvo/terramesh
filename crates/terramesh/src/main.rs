@@ -392,6 +392,10 @@ impl Materials {
             RoadMat::Sidewalk => ("sidewalk", [1.0; 3], tx::Kind::Sidewalk),
             RoadMat::Concrete => ("concrete", [1.0; 3], tx::Kind::Concrete),
             RoadMat::Rail => ("rail", [1.0; 3], tx::Kind::Rail),
+            RoadMat::Zebra => ("zebra", [1.0; 3], tx::Kind::Zebra),
+            RoadMat::Wall => ("barrier_wall", [0.8, 0.74, 0.64], tx::Kind::Concrete),
+            RoadMat::Fence => ("barrier_fence", [0.2, 0.21, 0.22], tx::Kind::Concrete),
+            RoadMat::Hedge => ("barrier_hedge", [0.16, 0.3, 0.1], tx::Kind::Gravel),
         };
         let set = self.texture_set(glb, name, kind);
         let mut desc = tm_export::MaterialDesc::matte(name, [colour[0], colour[1], colour[2], 1.0]);

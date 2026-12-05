@@ -34,6 +34,8 @@ pub enum Kind {
     StreetLamp,
     Bench,
     WasteBasket,
+    TrafficSignals,
+    Bollard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -307,9 +309,17 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
             PointKind::StreetLamp => Kind::StreetLamp,
             PointKind::Bench => Kind::Bench,
             PointKind::WasteBasket => Kind::WasteBasket,
+            PointKind::TrafficSignals => Kind::TrafficSignals,
+            PointKind::Bollard => Kind::Bollard,
             _ => continue,
         };
-        if ground_at(ground, pt.pos).is_none() {
+        // Signals are mapped on the road centre line: stand the pole at the right kerb.
+        let pos = if kind == Kind::TrafficSignals {
+            kerb_side(map, pt.pos)
+        } else {
+            pt.pos
+        };
+        if ground_at(ground, pos).is_none() {
             continue;
         }
         let h = hash3(pt.osm_id, 0, 2);
@@ -320,9 +330,9 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
         };
         out.push(Instance {
             kind,
-            x: pt.pos.x,
-            y: pt.pos.y,
-            z: hf.sample(pt.pos) as f64,
+            x: pos.x,
+            y: pos.y,
+            z: hf.sample(pos) as f64,
             yaw: unit(h, 1) * std::f64::consts::TAU,
             scale,
             variant,
@@ -396,8 +406,8 @@ const PALETTE: [[u8; 3]; 16] = [
     [236, 228, 200], // 8 lamp glass
     [128, 92, 60],   // 9 wood
     [52, 56, 52],    // 10 bin
-    [0; 3],
-    [0; 3],
+    [26, 27, 30],    // 11 signal head
+    [222, 222, 214], // 12 reflective band
     [0; 3],
     [0; 3],
     [0; 3],
@@ -505,6 +515,16 @@ fn model(kind: Kind, variant: u64) -> Model {
             b(&mut m, 0.75, 0.85, -0.25, 0.25, 0.0, 0.4);
         }
         Kind::WasteBasket => prism(&mut m, 6, 0.22, 0.25, 0.0, 0.9, 10, true),
+        Kind::TrafficSignals => {
+            // Pole with a signal head (the mapped node is the signal or its stop line).
+            prism(&mut m, 4, 0.07, 0.06, 0.0, 3.4, 7, false);
+            prism(&mut m, 4, 0.2, 0.2, 2.3, 3.3, 11, true);
+        }
+        Kind::Bollard => {
+            prism(&mut m, 6, 0.1, 0.1, 0.0, 0.75, 10, false);
+            prism(&mut m, 6, 0.1, 0.1, 0.75, 0.85, 12, false);
+            prism(&mut m, 6, 0.1, 0.06, 0.85, 0.9, 10, true);
+        }
     }
     m
 }
@@ -572,13 +592,15 @@ fn indexed(m: &Model) -> Indexed {
     out
 }
 
-const KINDS: [Kind; 6] = [
+const KINDS: [Kind; 8] = [
     Kind::Broadleaf,
     Kind::Conifer,
     Kind::Bush,
     Kind::StreetLamp,
     Kind::Bench,
     Kind::WasteBasket,
+    Kind::TrafficSignals,
+    Kind::Bollard,
 ];
 
 /// Model variant of an instance (three per kind).
@@ -695,6 +717,37 @@ pub fn meshes(instances: &[Instance], grid: &ChunkGrid, chunks: &[ChunkId]) -> B
             (id, m)
         })
         .collect()
+}
+
+/// The point moved from the nearest vehicular road's centre line (within 3 m)
+/// to just beyond its right edge; unchanged when no road is that close.
+fn kerb_side(map: &MapData, p: Local) -> Local {
+    let mut best: Option<(f64, Local, (f64, f64), f64)> = None;
+    for e in map.roads.edges.iter().filter(|e| e.class.is_vehicular()) {
+        for w in e.points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if (a.x.min(b.x) - 3.0 > p.x)
+                || (a.x.max(b.x) + 3.0 < p.x)
+                || (a.y.min(b.y) - 3.0 > p.y)
+                || (a.y.max(b.y) + 3.0 < p.y)
+            {
+                continue;
+            }
+            let (vx, vy) = (b.x - a.x, b.y - a.y);
+            let l2 = (vx * vx + vy * vy).max(1e-9);
+            let t = (((p.x - a.x) * vx + (p.y - a.y) * vy) / l2).clamp(0.0, 1.0);
+            let q = Local::new(a.x + vx * t, a.y + vy * t);
+            let d = (q.x - p.x).hypot(q.y - p.y);
+            if d < 3.0 && best.is_none_or(|(bd, ..)| d < bd) {
+                let l = l2.sqrt();
+                best = Some((d, q, (vy / l, -vx / l), e.width));
+            }
+        }
+    }
+    match best {
+        Some((_, q, (rx, ry), w)) => Local::new(q.x + rx * (w / 2.0 + 0.6), q.y + ry * (w / 2.0 + 0.6)),
+        None => p,
+    }
 }
 
 #[cfg(test)]

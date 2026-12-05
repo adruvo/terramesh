@@ -42,6 +42,13 @@ pub enum RoadMat {
     Sidewalk,
     Concrete,
     Rail,
+    /// Zebra crossing: white bars across the carriageway.
+    Zebra,
+    /// Masonry walls, city walls and retaining walls.
+    Wall,
+    /// Fences and guard rails (thin metal).
+    Fence,
+    Hedge,
 }
 
 /// A densified line with arc lengths and heights.
@@ -814,10 +821,147 @@ pub fn meshes(
             add(&mut out, id, RoadMat::Rail, m);
         }
     }
+    barriers(map, hf, grid, &wanted, &mut out);
+    crossings(map, hf, grid, &wanted, &mut out);
     for list in out.values_mut() {
         list.sort_by_key(|(k, _)| *k);
     }
     out
+}
+
+/// Walls, fences, hedges and guard rails mapped in OSM, standing on the terrain.
+fn barriers(
+    map: &MapData,
+    hf: &Heightfield,
+    grid: &ChunkGrid,
+    wanted: &BTreeSet<ChunkId>,
+    out: &mut BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>>,
+) {
+    let pieces: Vec<(ChunkId, RoadMat, Mesh)> = map
+        .lines
+        .par_iter()
+        .filter(|l| !l.tunnel && l.points.len() >= 2)
+        .flat_map_iter(|l| {
+            // (material, half thickness, height above ground, sink below)
+            let (mat, half, height) = match l.kind {
+                LineKind::Wall => (RoadMat::Wall, 0.15, l.size),
+                LineKind::CityWall => (RoadMat::Wall, 0.9, l.size),
+                LineKind::RetainingWall => (RoadMat::Wall, 0.2, l.size.min(1.0)),
+                LineKind::Fence => (RoadMat::Fence, 0.03, l.size),
+                LineKind::GuardRail => (RoadMat::Fence, 0.05, l.size),
+                LineKind::Hedge => (RoadMat::Hedge, 0.5, l.size),
+                _ => return Vec::new().into_iter(),
+            };
+            let (pts, s) = densify(&l.points, 2.0);
+            if pts.len() < 2 {
+                return Vec::new().into_iter();
+            }
+            let h = pts.iter().map(|q| hf.sample(*q) as f64).collect();
+            let p = Profile { pts, s, h };
+            let mut v = Vec::new();
+            for (id, part) in by_chunk(&p, grid) {
+                if !wanted.contains(&id) {
+                    continue;
+                }
+                let o = grid.origin(id);
+                let mut m = Mesh::default();
+                // Walls follow the ground; their foot sinks 0.5 m so slopes leave no gap.
+                wall(&mut m, &part, half, -0.5, height, true, o);
+                wall(&mut m, &part, -half, -0.5, height, false, o);
+                strip(&mut m, &part, half, -half, height, (0.0, 1.0), 4.0, o);
+                v.push((id, mat, m));
+            }
+            v.into_iter()
+        })
+        .collect();
+    for (id, k, m) in pieces {
+        add(out, id, k, m);
+    }
+}
+
+/// Zebra crossings where a marked `highway=crossing` node lies on a road for vehicles.
+fn crossings(
+    map: &MapData,
+    hf: &Heightfield,
+    grid: &ChunkGrid,
+    wanted: &BTreeSet<ChunkId>,
+    out: &mut BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>>,
+) {
+    use tm_mapdata::PointKind;
+    // Vehicular segments in 25 m cells, to find the road under each crossing.
+    const CELL: f64 = 25.0;
+    let mut cells: BTreeMap<(i64, i64), Vec<(usize, usize)>> = BTreeMap::new();
+    let key = |p: Local| ((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64);
+    for (ei, e) in map.roads.edges.iter().enumerate() {
+        if !e.class.is_vehicular() || e.tunnel || e.bridge {
+            continue;
+        }
+        for si in 0..e.points.len().saturating_sub(1) {
+            let (a, b) = (e.points[si], e.points[si + 1]);
+            let mid = Local::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            let (cx, cy) = key(mid);
+            let r = (a.distance(b) / 2.0 / CELL).ceil() as i64;
+            for dx in -r..=r {
+                for dy in -r..=r {
+                    cells.entry((cx + dx, cy + dy)).or_default().push((ei, si));
+                }
+            }
+        }
+    }
+    for pt in &map.points {
+        if pt.kind != (PointKind::Crossing { marked: true }) {
+            continue;
+        }
+        let mut best: Option<(f64, usize, usize)> = None;
+        let (cx, cy) = key(pt.pos);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for &(ei, si) in cells.get(&(cx + dx, cy + dy)).map(Vec::as_slice).unwrap_or(&[]) {
+                    let e = &map.roads.edges[ei];
+                    let (a, b) = (e.points[si], e.points[si + 1]);
+                    let (vx, vy) = (b.x - a.x, b.y - a.y);
+                    let l2 = (vx * vx + vy * vy).max(1e-9);
+                    let t = (((pt.pos.x - a.x) * vx + (pt.pos.y - a.y) * vy) / l2).clamp(0.0, 1.0);
+                    let d = (a.x + vx * t - pt.pos.x).hypot(a.y + vy * t - pt.pos.y);
+                    if d < 1.5 && best.is_none_or(|(bd, ..)| d < bd) {
+                        best = Some((d, ei, si));
+                    }
+                }
+            }
+        }
+        let Some((_, ei, si)) = best else { continue };
+        let e = &map.roads.edges[ei];
+        let (a, b) = (e.points[si], e.points[si + 1]);
+        let l = a.distance(b).max(1e-9);
+        let (dx, dy) = ((b.x - a.x) / l, (b.y - a.y) / l);
+        // 4 m wide band along the road, as long as the carriageway is wide.
+        let hw = e.width / 2.0;
+        let c = pt.pos;
+        let id = grid.chunk_of(c);
+        if !wanted.contains(&id) {
+            continue;
+        }
+        let o = grid.origin(id);
+        let p = Profile {
+            pts: vec![
+                Local::new(c.x - dy * hw, c.y + dx * hw),
+                Local::new(c.x + dy * hw, c.y - dx * hw),
+            ],
+            s: vec![0.0, e.width],
+            h: vec![hf.sample(c) as f64; 2],
+        };
+        let p = Profile {
+            h: p.pts
+                .iter()
+                .map(|q| hf.sample(*q) as f64 + CORRIDOR_SINK)
+                .collect(),
+            ..p
+        };
+        let mut m = Mesh::default();
+        // u across the bars (one bar plus gap per metre of road), v along the road.
+        strip(&mut m, &p, 2.0, -2.0, SURFACE_LIFT + 0.03, (0.0, 1.0), 1.0, o);
+        add(out, id, RoadMat::Zebra, m);
+    }
 }
 
 /// Simple square piers every 25 m where the deck is well above the ground.

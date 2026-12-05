@@ -320,7 +320,10 @@ pub enum PointKind {
     Bench,
     WasteBasket,
     TrafficSignals,
-    Crossing,
+    /// A pedestrian crossing; `marked` when it has road markings (zebra or lines).
+    Crossing {
+        marked: bool,
+    },
     Bollard,
     Fountain,
     Peak,
@@ -353,7 +356,17 @@ fn point_kind(t: &Tags) -> Option<PointKind> {
     match t.get("highway") {
         Some("street_lamp") => return Some(PointKind::StreetLamp),
         Some("traffic_signals") => return Some(PointKind::TrafficSignals),
-        Some("crossing") => return Some(PointKind::Crossing),
+        Some("crossing") => {
+            let marked = match t.get("crossing:markings") {
+                Some("no") => false,
+                Some(_) => true,
+                None => matches!(
+                    t.get("crossing"),
+                    Some("marked" | "zebra" | "uncontrolled" | "traffic_signals")
+                ),
+            };
+            return Some(PointKind::Crossing { marked });
+        }
         _ => {}
     }
     match t.get("amenity") {

@@ -45,13 +45,12 @@ Goal: levels that look like the real place from street level and from the air, w
 - Done when: an old-town street view and a prefab estate are recognisable as such in Godot, export within +10%.
 - Result: done; rural benchmark 1.28 s (M13 1.26 s). Deferred with reasons in ADR 0016: cornices, lit-window atlas, chimneys and dormers without tags, curtain walls. Screenshots `docs/screenshots/m14-*`.
 
-## M15 - Streets and props
+## M15 - Streets and props - mostly done 2026-12-05 (ADR 0017)
 
-- Road markings: zebra crossings from `highway=crossing` and `crossing:markings`, stop lines at signals, lane lines from `lanes`/`lanes:forward`/`backward`, turn arrows from `turn:lanes`; raised curbs.
-- Dual carriageway merge and better junction shapes (review cases #29 and #43); tunnels with portals.
-- Barriers as geometry: walls, fences, hedges, city walls, retaining walls, guard rails.
-- Instanced street furniture: traffic signals, benches, bollards, bus stops, waste baskets, fountains; power lines in the countryside.
+- Done: barriers as geometry (walls, city walls, retaining walls, fences, guard rails, hedges); zebra crossings at marked `highway=crossing` nodes; traffic signals (at the kerb) and bollards as instanced models; all only where mapped.
+- Open: lane lines, stop lines, turn arrows, raised kerbs; dual carriageway merge and review cases #29 and #43; tunnel portals; power lines; bus stops.
 - Done when: the 50-junction review has no new errors and fixes the two open cases, crossings and fences are visible in the fixtures.
+- Result: crossings, walls, fences and hedges visible in the old town; speed within 10 %. The two junction cases stay open. Screenshots `docs/screenshots/m15-*`.
 
 ## M16 - Water and coast
 

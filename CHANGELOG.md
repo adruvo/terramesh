@@ -18,6 +18,8 @@ follow [Semantic Versioning](https://semver.org/).
   borders between natural ground classes (ADR 0015).
 - Shop-front ground floors where a shop is mapped, prefab panel facades for panel-era blocks,
   roof materials (metal, copper, slate) from `roof:material` (ADR 0016).
+- Walls, fences, hedges and guard rails as geometry, zebra crossings at marked crossings, traffic
+  signals and bollards, all only where mapped (ADR 0017).
 
 ### Changed
 - Realism pass 1 (ADR 0012): PBR facade, roof and road textures with normal and roughness maps,

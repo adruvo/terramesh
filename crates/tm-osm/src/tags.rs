@@ -59,6 +59,7 @@ const KEYS: &[&str] = &[
     "start_date",
     "genus",
     "crossing",
+    "crossing:markings",
     "direction",
     "denotation",
     "usage",
