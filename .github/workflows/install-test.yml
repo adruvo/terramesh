@@ -1,0 +1,95 @@
+name: Install test
+
+# Clean-machine test of a (draft) release on fresh runners: install the package,
+# start the app, then in an empty copy of the Godot example generate a level with
+# the installed CLI through the plugin's runner and build the scene. Prints the
+# time from the start of the install to the finished scene (target: 5 minutes).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to test (draft or published)"
+        required: true
+
+permissions:
+  contents: write # drafts are only visible with write access
+
+env:
+  GODOT_VERSION: 4.7.2
+  TAG: ${{ github.event.inputs.tag }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download packages and Godot
+        run: |
+          mkdir -p pkg && cd pkg
+          case "${{ runner.os }}" in
+            Windows) pat='*-setup.exe'; g="Godot_v${GODOT_VERSION}-stable_win64.exe.zip" ;;
+            Linux)   pat='*.deb';       g="Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" ;;
+            macOS)   pat='*.dmg';       g="Godot_v${GODOT_VERSION}-stable_macos.universal.zip" ;;
+          esac
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$pat" -p 'terramesh-godot-plugin-*.zip'
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/$g"
+          unzip -q godot.zip && rm godot.zip && ls -la
+      - name: Install
+        run: |
+          date +%s > /tmp/t0 2>/dev/null || date +%s > t0
+          cd pkg
+          case "${{ runner.os }}" in
+            Windows)
+              ./*-setup.exe //S
+              sleep 5
+              app=$(find "$LOCALAPPDATA" "/c/Program Files" -maxdepth 3 -name terramesh-app.exe 2>/dev/null | head -1)
+              cli="$(dirname "$app")/terramesh.exe"
+              godot=$(ls "$PWD"/Godot_v*_win64_console.exe) ;;
+            Linux)
+              sudo apt-get update -qq && sudo apt-get install -y -qq ./*.deb xvfb > /dev/null
+              app=$(command -v terramesh-app); cli=$(command -v terramesh)
+              godot=$(ls "$PWD"/Godot_v*_linux.x86_64) ;;
+            macOS)
+              hdiutil attach -nobrowse -mountpoint /tmp/tmdmg ./*.dmg > /dev/null
+              cp -R /tmp/tmdmg/Terramesh.app /Applications/ && hdiutil detach /tmp/tmdmg > /dev/null
+              app=/Applications/Terramesh.app/Contents/MacOS/terramesh-app
+              cli=/Applications/Terramesh.app/Contents/MacOS/terramesh
+              lipo -archs "$cli"
+              godot="$PWD/Godot.app/Contents/MacOS/Godot" ;;
+          esac
+          echo "app=$app"; echo "cli=$cli"
+          test -x "$app" && "$cli" --version
+          { echo "APP=$app"; echo "CLI=$cli"; echo "GODOT=$godot"; } >> "$GITHUB_ENV"
+      - name: The app starts
+        run: |
+          case "${{ runner.os }}" in
+            Linux) xvfb-run -a "$APP" & ;;
+            *) "$APP" & ;;
+          esac
+          pid=$!
+          sleep 15
+          kill -0 $pid && echo "app still running after 15 s"
+          kill $pid || true
+      - name: Generate in Godot with the plugin
+        run: |
+          proj="$RUNNER_TEMP/godot-project"
+          mkdir -p "$proj" && cp examples/godot/project.godot examples/godot/main.tscn "$proj/"
+          (cd "$proj" && unzip -q "$GITHUB_WORKSPACE"/pkg/terramesh-godot-plugin-*.zip)
+          cp tools/import_check/godot_runner_test.gd tools/import_check/godot_plugin_test.gd "$proj/"
+          export TERRAMESH_BIN="$CLI" TERRAMESH_CACHE_DIR="$RUNNER_TEMP/tm-cache"
+          "$GODOT" --headless --path "$proj" --import > /dev/null 2>&1 || true
+          "$GODOT" --headless --path "$proj" --script res://godot_runner_test.gd
+          "$GODOT" --headless --path "$proj" --import > /dev/null 2>&1 || true
+          "$GODOT" --headless --path "$proj" --script res://godot_plugin_test.gd
+          t0=$(cat /tmp/t0 2>/dev/null || cat pkg/t0)
+          s=$(( $(date +%s) - t0 ))
+          echo "From install to a level in Godot: ${s} s" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$s" -lt 300
