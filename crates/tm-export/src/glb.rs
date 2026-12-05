@@ -282,7 +282,7 @@ impl GlbBuilder {
         out.write_all(&js)?;
         if has_bin {
             out.write_all(&(bin_len as u32).to_le_bytes())?;
-            out.write_all(b"BIN ")?;
+            out.write_all(b"BIN\0")?;
             out.write_all(&self.bin)?;
             out.write_all(&[0u8; 3][..pad])?;
         }

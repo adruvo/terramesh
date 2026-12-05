@@ -8,7 +8,10 @@ pub mod building;
 pub mod ground;
 pub mod mesh;
 pub mod road;
+pub mod roof;
 pub mod rtin;
 pub mod terrain;
+pub mod vegetation;
+pub mod water;
 
 pub use mesh::Mesh;

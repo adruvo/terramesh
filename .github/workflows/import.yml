@@ -1,0 +1,62 @@
+name: Import smoke test
+
+# Generates every fixture with the godot and blender profiles and loads the
+# result in headless Godot (editor import, so collision suffixes are
+# processed) and in Blender. See tools/import_check and docs/engines.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  GODOT_VERSION: 4.7.2
+  BLENDER_VERSION: 5.2.5
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p terramesh
+      - name: Cache engines
+        id: engines
+        uses: actions/cache@v4
+        with:
+          path: ~/engines
+          key: engines-godot-${{ env.GODOT_VERSION }}-blender-${{ env.BLENDER_VERSION }}
+      - name: Download Godot and Blender
+        if: steps.engines.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/engines && cd ~/engines
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && rm godot.zip && mv Godot_v*_linux.x86_64 godot
+          minor="${BLENDER_VERSION%.*}"
+          curl -sSL "https://download.blender.org/release/Blender${minor}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" | tar -xJ
+          mv blender-*-linux-x64 blender
+      - name: Blender libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libxrender1 libgl1 libsm6 libegl1 > /dev/null
+      - name: Generate and import
+        run: |
+          export GODOT=~/engines/godot BLENDER=~/engines/blender/blender
+          bin=target/release/terramesh
+          while read -r name bbox; do
+            for profile in godot blender; do
+              out="/tmp/out/$name-$profile"
+              "$bin" generate --bbox "$bbox" --osm "fixtures/$name.osm.pbf" --dem "fixtures/$name.dem.tif" \
+                --profile "$profile" --out "$out"
+              if [ "$profile" = godot ]; then
+                bash tools/import_check/check.sh "$out" godot expect_collision
+              else
+                bash tools/import_check/check.sh "$out" blender
+              fi
+            done
+          done <<'LIST'
+          old-town 17.100,48.138,17.118,48.150
+          hilly-town 18.885,48.440,18.920,48.465
+          rural-river 18.840,49.160,18.890,49.190
+          LIST

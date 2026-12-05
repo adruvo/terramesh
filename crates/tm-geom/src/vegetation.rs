@@ -1,0 +1,519 @@
+//! Trees, bushes and street furniture: deterministic placement and meshes.
+//!
+//! Candidates come from a global jittered grid keyed by world position, so a
+//! tree does not move when the area or the chunk size changes and every run
+//! gives the same result. A candidate is kept only where the ground class at
+//! its point (and around it, for trees) allows vegetation: roads, paths,
+//! rails, buildings, water and paved areas are painted over forests in the
+//! ground classification, so trees never stand on them.
+//!
+//! Sources: forests (density by area, leaf type from `leaf_type`), scrub
+//! (bushes), orchards (rows), parks and grass (sparse), `natural=tree`
+//! points, tree rows every 8 m, street lamps, benches and waste baskets.
+//! Meshes are low-poly models built here and merged per chunk with one
+//! palette texture; `instances.json` lists every instance for engines that
+//! place their own models. See ADR 0007.
+
+use std::collections::BTreeMap;
+
+use rayon::prelude::*;
+use serde::Serialize;
+use tm_core::{ChunkGrid, ChunkId, Heightfield, Local};
+use tm_mapdata::{AreaKind, LineKind, MapData, PointKind};
+
+use crate::ground::{Ground, GroundGrid, Spec, fill_polygon};
+use crate::mesh::Mesh;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Broadleaf,
+    Conifer,
+    Bush,
+    StreetLamp,
+    Bench,
+    WasteBasket,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Instance {
+    pub kind: Kind,
+    /// Position in local metres (x east, y north) and ground height.
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    /// Rotation around the vertical axis, radians, and uniform scale.
+    pub yaw: f64,
+    pub scale: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Zone {
+    None,
+    Broadleaf,
+    Conifer,
+    Mixed,
+    Orchard,
+    Scrub,
+    Park,
+}
+
+fn mix(mut h: u64) -> u64 {
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    h ^ (h >> 33)
+}
+
+fn hash3(a: i64, b: i64, salt: u64) -> u64 {
+    mix((a as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ mix((b as u64) ^ salt.wrapping_mul(0x2545_f491_4f6c_dd1d)))
+}
+
+fn unit(h: u64, k: u32) -> f64 {
+    ((h >> (k * 16)) & 0xffff) as f64 / 65535.0
+}
+
+fn grid_cell(g: &Spec, p: Local) -> Option<(usize, usize)> {
+    let fx = (p.x - g.origin.x) / g.spacing;
+    let fy = (p.y - g.origin.y) / g.spacing;
+    (fx >= 0.0 && fy >= 0.0 && (fx as usize) < g.nx && (fy as usize) < g.ny)
+        .then_some((fx as usize, fy as usize))
+}
+
+fn ground_at(g: &GroundGrid, p: Local) -> Option<Ground> {
+    grid_cell(&g.spec, p).map(|(ix, iy)| g.get(ix, iy))
+}
+
+fn green(g: Ground) -> bool {
+    matches!(
+        g,
+        Ground::Forest | Ground::Grass | Ground::Meadow | Ground::Farmland | Ground::Scrub | Ground::Wetland
+    )
+}
+
+/// Clear of anything hard within `r` metres (checked at 8 points).
+fn clear(g: &GroundGrid, p: Local, r: f64) -> bool {
+    (0..8).all(|k| {
+        let a = k as f64 * std::f64::consts::FRAC_PI_4;
+        ground_at(g, Local::new(p.x + r * a.cos(), p.y + r * a.sin())).is_some_and(green)
+    })
+}
+
+/// Place all vegetation and props. Sorted by position, identical across runs.
+pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield) -> Vec<Instance> {
+    // Zones on a 2 m raster over the ground grid's extent.
+    let gs = &ground.spec;
+    let zspec = Spec {
+        origin: gs.origin,
+        spacing: 2.0,
+        nx: ((gs.nx as f64 * gs.spacing) / 2.0).ceil() as usize,
+        ny: ((gs.ny as f64 * gs.spacing) / 2.0).ceil() as usize,
+    };
+    let mut zone = vec![Zone::None; zspec.nx * zspec.ny];
+    for a in &map.areas {
+        let z = match a.kind {
+            AreaKind::Forest => match a.leaf_type.as_deref() {
+                Some("broadleaved") => Zone::Broadleaf,
+                Some("needleleaved") => Zone::Conifer,
+                _ => Zone::Mixed,
+            },
+            AreaKind::Orchard => Zone::Orchard,
+            AreaKind::Scrub | AreaKind::Heath => Zone::Scrub,
+            AreaKind::Park | AreaKind::Cemetery | AreaKind::Grass => Zone::Park,
+            _ => continue,
+        };
+        let nx = zspec.nx;
+        fill_polygon(&zspec, &a.polygon, |ix, iy| {
+            let k = iy * nx + ix;
+            // Forests win over parks and grass drawn on top of them.
+            if zone[k] == Zone::None || zone[k] == Zone::Park || z != Zone::Park {
+                zone[k] = z;
+            }
+        });
+    }
+    let zone_at = |p: Local| {
+        grid_cell(&zspec, p)
+            .map(|(ix, iy)| zone[iy * zspec.nx + ix])
+            .unwrap_or(Zone::None)
+    };
+
+    // Jittered global grid of 7 m: forests take most cells, scrub fewer, parks few.
+    const CELL: f64 = 7.0;
+    let x0 = (gs.origin.x / CELL).floor() as i64;
+    let y0 = (gs.origin.y / CELL).floor() as i64;
+    let x1 = ((gs.origin.x + gs.nx as f64 * gs.spacing) / CELL).ceil() as i64;
+    let y1 = ((gs.origin.y + gs.ny as f64 * gs.spacing) / CELL).ceil() as i64;
+    let mut out: Vec<Instance> = (y0..y1)
+        .into_par_iter()
+        .flat_map_iter(|cy| {
+            let zone_at = &zone_at;
+            (x0..x1).filter_map(move |cx| {
+                let h = hash3(cx, cy, 1);
+                let p = Local::new(
+                    (cx as f64 + 0.15 + 0.7 * unit(h, 0)) * CELL,
+                    (cy as f64 + 0.15 + 0.7 * unit(h, 1)) * CELL,
+                );
+                let z = zone_at(p);
+                let roll = unit(h, 2);
+                let kind = match z {
+                    Zone::None => return None,
+                    Zone::Broadleaf if roll < 0.85 => Kind::Broadleaf,
+                    Zone::Conifer if roll < 0.85 => Kind::Conifer,
+                    Zone::Mixed if roll < 0.85 => {
+                        if unit(h, 3) < 0.45 {
+                            Kind::Conifer
+                        } else {
+                            Kind::Broadleaf
+                        }
+                    }
+                    Zone::Scrub if roll < 0.5 => Kind::Bush,
+                    Zone::Park if roll < 0.06 => Kind::Broadleaf,
+                    Zone::Orchard => {
+                        // Regular rows: one tree per cell at the cell centre.
+                        let c = Local::new((cx as f64 + 0.5) * CELL, (cy as f64 + 0.5) * CELL);
+                        return (zone_at(c) == Zone::Orchard && clear_ok(ground, c, 2.0)).then(|| Instance {
+                            kind: Kind::Broadleaf,
+                            x: c.x,
+                            y: c.y,
+                            z: hf.sample(c) as f64,
+                            yaw: unit(h, 3) * std::f64::consts::TAU,
+                            scale: 0.55 + 0.15 * roll,
+                        });
+                    }
+                    _ => return None,
+                };
+                let r = if kind == Kind::Bush { 1.0 } else { 2.5 };
+                if !clear_ok(ground, p, r) {
+                    return None;
+                }
+                Some(Instance {
+                    kind,
+                    x: p.x,
+                    y: p.y,
+                    z: hf.sample(p) as f64,
+                    yaw: unit(h, 3) * std::f64::consts::TAU,
+                    scale: 0.8 + 0.45 * unit(mix(h), 0),
+                })
+            })
+        })
+        .collect();
+
+    // Mapped single trees, tree rows, street furniture.
+    for pt in &map.points {
+        let kind = match &pt.kind {
+            PointKind::Tree { leaf_type } => {
+                if leaf_type.as_deref() == Some("needleleaved") {
+                    Kind::Conifer
+                } else {
+                    Kind::Broadleaf
+                }
+            }
+            PointKind::StreetLamp => Kind::StreetLamp,
+            PointKind::Bench => Kind::Bench,
+            PointKind::WasteBasket => Kind::WasteBasket,
+            _ => continue,
+        };
+        if ground_at(ground, pt.pos).is_none() {
+            continue;
+        }
+        let h = hash3(pt.osm_id, 0, 2);
+        let scale = match (kind, pt.height) {
+            (Kind::Broadleaf | Kind::Conifer, Some(t)) => (t / 12.0).clamp(0.3, 3.0),
+            (Kind::Broadleaf | Kind::Conifer, None) => 0.75 + 0.3 * unit(h, 0),
+            _ => 1.0,
+        };
+        out.push(Instance {
+            kind,
+            x: pt.pos.x,
+            y: pt.pos.y,
+            z: hf.sample(pt.pos) as f64,
+            yaw: unit(h, 1) * std::f64::consts::TAU,
+            scale,
+        });
+    }
+    for l in map.lines.iter().filter(|l| l.kind == LineKind::TreeRow) {
+        let mut carry = 4.0;
+        for w in l.points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let len = a.distance(b);
+            let mut t = carry;
+            while t < len {
+                let p = Local::new(a.x + (b.x - a.x) * t / len, a.y + (b.y - a.y) * t / len);
+                if ground_at(ground, p).is_some() {
+                    let h = hash3((p.x * 10.0) as i64, (p.y * 10.0) as i64, 3);
+                    out.push(Instance {
+                        kind: Kind::Broadleaf,
+                        x: p.x,
+                        y: p.y,
+                        z: hf.sample(p) as f64,
+                        yaw: unit(h, 0) * std::f64::consts::TAU,
+                        scale: 0.7 + 0.2 * unit(h, 1),
+                    });
+                }
+                t += 8.0;
+            }
+            carry = t - len;
+        }
+    }
+    out.sort_by(|a, b| {
+        a.y.total_cmp(&b.y)
+            .then(a.x.total_cmp(&b.x))
+            .then(a.kind.cmp(&b.kind))
+    });
+    out
+}
+
+fn clear_ok(g: &GroundGrid, p: Local, r: f64) -> bool {
+    ground_at(g, p).is_some_and(green) && clear(g, p, r)
+}
+
+/// Palette texture: 4 x 4 cells of 8 x 8 pixels.
+pub const PALETTE_SIZE: usize = 32;
+const PALETTE: [[u8; 3]; 16] = [
+    [92, 66, 44],    // 0 bark
+    [78, 116, 52],   // 1 broadleaf
+    [96, 132, 58],   // 2 broadleaf light
+    [64, 100, 46],   // 3 broadleaf dark
+    [44, 78, 50],    // 4 conifer
+    [36, 66, 44],    // 5 conifer dark
+    [88, 112, 56],   // 6 bush
+    [70, 72, 76],    // 7 metal
+    [236, 228, 200], // 8 lamp glass
+    [128, 92, 60],   // 9 wood
+    [52, 56, 52],    // 10 bin
+    [0; 3],
+    [0; 3],
+    [0; 3],
+    [0; 3],
+    [0; 3],
+];
+
+pub fn palette_rgb() -> Vec<u8> {
+    let mut img = vec![0u8; PALETTE_SIZE * PALETTE_SIZE * 3];
+    for y in 0..PALETTE_SIZE {
+        for x in 0..PALETTE_SIZE {
+            let c = PALETTE[(y / 8) * 4 + x / 8];
+            img[(y * PALETTE_SIZE + x) * 3..][..3].copy_from_slice(&c);
+        }
+    }
+    img
+}
+
+fn uv_of(colour: usize) -> [f32; 2] {
+    [
+        ((colour % 4) as f32 + 0.5) / 4.0,
+        ((colour / 4) as f32 + 0.5) / 4.0,
+    ]
+}
+
+/// A model: triangles in model space (x east, y north, z up), palette colour per triangle.
+struct Model(Vec<([[f64; 3]; 3], usize)>);
+
+#[allow(clippy::too_many_arguments)]
+fn prism(m: &mut Model, sides: usize, r0: f64, r1: f64, z0: f64, z1: f64, colour: usize, cap: bool) {
+    let ring = |r: f64, z: f64, k: usize| {
+        let a = k as f64 / sides as f64 * std::f64::consts::TAU;
+        [r * a.cos(), r * a.sin(), z]
+    };
+    for k in 0..sides {
+        let (a0, a1) = (ring(r0, z0, k), ring(r0, z0, k + 1));
+        let (b0, b1) = (ring(r1, z1, k), ring(r1, z1, k + 1));
+        m.0.push(([a0, a1, b1], colour));
+        if r1 > 1e-9 {
+            m.0.push(([a0, b1, b0], colour));
+        }
+        if cap && r1 > 1e-9 {
+            m.0.push(([[0.0, 0.0, z1], b0, b1], colour));
+        }
+    }
+}
+
+fn model(kind: Kind, variant: u64) -> Model {
+    let mut m = Model(Vec::new());
+    match kind {
+        Kind::Broadleaf => {
+            let c = 1 + (variant % 3) as usize;
+            // 18 triangles: 3-sided trunk, crown as a 6-sided bipyramid.
+            prism(&mut m, 3, 0.3, 0.2, 0.0, 3.4, 0, false);
+            prism(&mut m, 6, 0.0, 3.2, 2.6, 5.6, c, false);
+            prism(&mut m, 6, 3.2, 0.0, 5.6, 9.0, c, false);
+        }
+        Kind::Conifer => {
+            let c = 4 + (variant % 2) as usize;
+            prism(&mut m, 3, 0.25, 0.15, 0.0, 2.0, 0, false);
+            prism(&mut m, 6, 2.5, 0.0, 1.6, 8.0, c, false);
+            prism(&mut m, 6, 1.8, 0.0, 6.0, 12.5, c, false);
+        }
+        Kind::Bush => {
+            prism(&mut m, 5, 1.2, 0.0, 0.0, 1.6, 6, false);
+        }
+        Kind::StreetLamp => {
+            prism(&mut m, 4, 0.08, 0.06, 0.0, 5.5, 7, false);
+            prism(&mut m, 4, 0.25, 0.15, 5.5, 5.9, 8, true);
+        }
+        Kind::Bench => {
+            let b = |m: &mut Model, x0: f64, x1: f64, y0: f64, y1: f64, z0: f64, z1: f64| {
+                let p = [
+                    [x0, y0, z0],
+                    [x1, y0, z0],
+                    [x1, y1, z0],
+                    [x0, y1, z0],
+                    [x0, y0, z1],
+                    [x1, y0, z1],
+                    [x1, y1, z1],
+                    [x0, y1, z1],
+                ];
+                for (a, b, c, d) in [
+                    (0, 1, 5, 4),
+                    (1, 2, 6, 5),
+                    (2, 3, 7, 6),
+                    (3, 0, 4, 7),
+                    (4, 5, 6, 7),
+                ] {
+                    m.0.push(([p[a], p[b], p[c]], 9));
+                    m.0.push(([p[a], p[c], p[d]], 9));
+                }
+            };
+            b(&mut m, -0.9, 0.9, -0.25, 0.25, 0.4, 0.48);
+            b(&mut m, -0.9, 0.9, 0.2, 0.28, 0.48, 0.9);
+            b(&mut m, -0.85, -0.75, -0.25, 0.25, 0.0, 0.4);
+            b(&mut m, 0.75, 0.85, -0.25, 0.25, 0.0, 0.4);
+        }
+        Kind::WasteBasket => prism(&mut m, 6, 0.22, 0.25, 0.0, 0.9, 10, true),
+    }
+    m
+}
+
+/// A model with shared vertices and smooth normals, triangles facing outwards.
+struct Indexed {
+    pos: Vec<[f64; 3]>,
+    nrm: Vec<[f64; 3]>,
+    uv: Vec<[f32; 2]>,
+    idx: Vec<u32>,
+}
+
+fn indexed(m: &Model) -> Indexed {
+    let mut out = Indexed {
+        pos: Vec::new(),
+        nrm: Vec::new(),
+        uv: Vec::new(),
+        idx: Vec::new(),
+    };
+    let mut seen: BTreeMap<([u64; 3], usize), u32> = BTreeMap::new();
+    for (tri, colour) in &m.0 {
+        let [a, b, c] = *tri;
+        let (u, v) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+        );
+        let mut n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        if n.iter().map(|x| x * x).sum::<f64>() < 1e-18 {
+            continue;
+        }
+        // Outward: away from the vertical axis, or up for caps.
+        let cen = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0];
+        let away = if cen[0].abs() + cen[1].abs() < 1e-6 {
+            [0.0, 0.0, 1.0]
+        } else {
+            [cen[0], cen[1], 0.3]
+        };
+        let mut order = [a, b, c];
+        if n[0] * away[0] + n[1] * away[1] + n[2] * away[2] < 0.0 {
+            order = [a, c, b];
+            n = n.map(|x| -x);
+        }
+        for p in order {
+            let key = (p.map(f64::to_bits), *colour);
+            let k = *seen.entry(key).or_insert_with(|| {
+                out.pos.push(p);
+                out.nrm.push([0.0; 3]);
+                out.uv.push(uv_of(*colour));
+                (out.pos.len() - 1) as u32
+            });
+            for d in 0..3 {
+                out.nrm[k as usize][d] += n[d];
+            }
+            out.idx.push(k);
+        }
+    }
+    for n in &mut out.nrm {
+        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
+        *n = n.map(|x| x / l);
+    }
+    out
+}
+
+/// Merged vegetation meshes per chunk, relative to the chunk origin.
+pub fn meshes(instances: &[Instance], grid: &ChunkGrid, chunks: &[ChunkId]) -> BTreeMap<ChunkId, Mesh> {
+    let wanted: std::collections::BTreeSet<ChunkId> = chunks.iter().copied().collect();
+    let models: BTreeMap<(Kind, u64), Indexed> = [
+        Kind::Broadleaf,
+        Kind::Conifer,
+        Kind::Bush,
+        Kind::StreetLamp,
+        Kind::Bench,
+        Kind::WasteBasket,
+    ]
+    .iter()
+    .flat_map(|&k| (0..3).map(move |v| ((k, v), indexed(&model(k, v)))))
+    .collect();
+    let mut by_chunk: BTreeMap<ChunkId, Vec<&Instance>> = BTreeMap::new();
+    for i in instances {
+        let id = grid.chunk_of(Local::new(i.x, i.y));
+        if wanted.contains(&id) {
+            by_chunk.entry(id).or_default().push(i);
+        }
+    }
+    by_chunk
+        .into_par_iter()
+        .map(|(id, list)| {
+            let o = grid.origin(id);
+            let mut m = Mesh::default();
+            for i in list {
+                let variant = ((i.x * 7.0 + i.y * 13.0).abs() as u64) % 3;
+                let md = &models[&(i.kind, variant)];
+                let (s, c) = i.yaw.sin_cos();
+                let base = m.positions.len() as u32;
+                // Model (x east, y north, z up) to glTF (x, z, -y): a proper rotation, winding kept.
+                for ((p, n), uv) in md.pos.iter().zip(&md.nrm).zip(&md.uv) {
+                    let (x, y) = (p[0] * c - p[1] * s, p[0] * s + p[1] * c);
+                    let (x, y, z) = (i.x + x * i.scale, i.y + y * i.scale, i.z - 0.1 + p[2] * i.scale);
+                    m.positions.push([(x - o.x) as f32, z as f32, -(y - o.y) as f32]);
+                    let (nx, ny) = (n[0] * c - n[1] * s, n[0] * s + n[1] * c);
+                    m.normals.push([nx as f32, n[2] as f32, -ny as f32]);
+                    m.uvs.push(*uv);
+                }
+                m.indices.extend(md.idx.iter().map(|k| base + k));
+            }
+            (id, m)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn palette_cells_are_pure() {
+        let img = palette_rgb();
+        let [u, v] = uv_of(9);
+        let (x, y) = (
+            (u * PALETTE_SIZE as f32) as usize,
+            (v * PALETTE_SIZE as f32) as usize,
+        );
+        assert_eq!(&img[(y * PALETTE_SIZE + x) * 3..][..3], &PALETTE[9]);
+    }
+
+    #[test]
+    fn hashing_is_stable() {
+        assert_eq!(hash3(10, -3, 1), hash3(10, -3, 1));
+        assert_ne!(hash3(10, -3, 1), hash3(-3, 10, 1));
+    }
+}

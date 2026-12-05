@@ -11,6 +11,9 @@ authors.workspace = true
 [dependencies]
 tm-geom.workspace = true
 serde_json.workspace = true
+serde.workspace = true
+rayon.workspace = true
+tm-core.workspace = true
 png.workspace = true
 thiserror.workspace = true
 

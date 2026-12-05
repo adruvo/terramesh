@@ -1,0 +1,5 @@
+; Minimal project for the import smoke test (tools/import_check/check.sh).
+config_version=5
+
+[application]
+config/name="terramesh-import-check"

@@ -193,6 +193,8 @@ pub struct Area {
     pub kind: AreaKind,
     pub polygon: Polygon<f64>,
     pub layer: i32,
+    /// `leaf_type` of forests and tree areas (`broadleaved`, `needleleaved`, `mixed`).
+    pub leaf_type: Option<String>,
 }
 
 pub fn build_areas(polys: &[PolyFeature]) -> Vec<Area> {
@@ -205,6 +207,7 @@ pub fn build_areas(polys: &[PolyFeature]) -> Vec<Area> {
                 kind: AreaKind::from_tags(&f.tags)?,
                 polygon: f.polygon.clone(),
                 layer: f.tags.get("layer").and_then(parse::int).unwrap_or(0),
+                leaf_type: f.tags.get("leaf_type").map(str::to_string),
             })
         })
         .collect()

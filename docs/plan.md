@@ -79,7 +79,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Result:** roads, sidewalks with curbs, junctions, bridges with piers, railways and trams in all fixtures; terrain conformed with grade clamp, no floating roads seen. Junction review 4 of 50 wrong (8 %) after making vehicular roads alone shape junction hulls; the dual carriageway merge, short-link collapse, crossing decals and tunnels are deferred (ADR 0005). 25 km² in 6.8 s (+21 %, accepted in ADR 0005).
 
-## M5 - Roofs complete (about 2 weeks)
+## M5 - Roofs complete (about 2 weeks) - done 2026-12-05
 
 - Evaluate `geo-straight-skeleton` with property tests and fuzzing against random and real footprints; if it fails, implement Felkel-Obdrzalek ourselves (no GPL or LGPL code).
 - All Simple 3D Buildings shapes: flat, skillion, gabled, hipped, half-hipped, pyramidal, gambrel, mansard, saltbox, dome, onion, round; `roof:direction`, `roof:orientation`, roof heights and angles.
@@ -87,7 +87,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Done when:** fuzzing runs for 1 hour without panic; all shapes have golden tests; L-shaped gabled buildings look right (the known OSM2World failure).
 
-## M6 - Water, landuse, vegetation (about 2 weeks)
+## M6 - Water, landuse, vegetation (about 2 weeks) - done 2026-12-05 (WorldCover and coastline moved to M8, ADR 0007)
 
 - Water areas with lowered terrain and a flat surface; rivers and streams carved with monotonic beds; coastline handling.
 - Landuse and WorldCover splatmaps (grass, forest floor, rock, sand, urban, farmland).
@@ -96,7 +96,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Done when:** rural fixture shows forests, fields and a river that runs downhill; tree placement is identical across runs; no trees on roads or in buildings.
 
-## M7 - Engine profiles and export polish (about 2 weeks)
+## M7 - Engine profiles and export polish (about 2 weeks) - done 2026-12-05 for Godot and Blender; Unity and Unreal manual checks in M9 (ADR 0008)
 
 - Profiles `godot`, `unity`, `unreal`, `blender` as in the architecture table.
 - Collisions: terrain and roads as trimesh, buildings as simplified boxes or convex hulls, named per profile.

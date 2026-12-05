@@ -74,8 +74,9 @@ pitched_types = ["house", "detached", "semidetached_house", "terrace", "bungalow
   "yes", "residential", "apartments", "public", "civic", "government", "school", "hotel",
   "commercial", "retail", "office", "dormitory", "kindergarten", "college"]
 pitched_max_area = 300.0  # square metres
-pitched_max_short_side = 18.0     # metres; wider blocks keep flat roofs
+pitched_max_short_side = 18.0     # metres of wing depth; deeper blocks keep flat roofs
 pitched_min_rectangularity = 0.85 # footprint area / rotated bounding box area
+pitched_max_block_area = 8000.0   # m²; L, U and courtyard blocks up to this get hipped roofs
 pitched_max_levels = 6.0
 pitched_shape = "gabled"
 roof_level_height = 2.5   # metres per roof:levels

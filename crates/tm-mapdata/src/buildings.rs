@@ -144,6 +144,17 @@ fn resolve(
             (a.min(b), area / (a * b).max(1e-9))
         })
         .unwrap_or((0.0, 0.0));
+    // Wing depth: the short side for plain blocks, about 2 * area / perimeter
+    // for L, U and courtyard blocks.
+    let perimeter: f64 = std::iter::once(footprint.exterior())
+        .chain(footprint.interiors())
+        .map(|r| r.lines().map(|l| l.dx().hypot(l.dy())).sum::<f64>())
+        .sum();
+    let depth = if rect_fill >= style.roof.pitched_min_rectangularity || perimeter <= 0.0 {
+        short
+    } else {
+        short.min(2.0 * area / perimeter * 1.15)
+    };
     let shape = tagged_shape.unwrap_or_else(|| {
         let rs = &style.roof;
         let typed = rs.pitched_types.iter().any(|k| k == kind);
@@ -152,21 +163,31 @@ fn resolve(
             RoofShape::from_tag(&rs.pitched_shape).unwrap_or(RoofShape::Gabled)
         } else if typed
             && levels_ok
-            && short <= rs.pitched_max_short_side
-            && rect_fill >= rs.pitched_min_rectangularity
+            && depth <= rs.pitched_max_short_side
+            && (rect_fill >= rs.pitched_min_rectangularity || area <= rs.pitched_max_block_area)
         {
-            // Larger plain blocks (town houses, wings): hipped.
+            // Larger blocks (town houses, wings, courtyard blocks): hipped on
+            // the straight skeleton, which follows any outline.
             RoofShape::Hipped
         } else {
             RoofShape::Flat
         }
     });
-    let slope = style.roof.default_angle.to_radians().tan();
+    let angle = tag_num("roof:angle").filter(|a| (5.0..=85.0).contains(a));
+    let slope = angle.unwrap_or(style.roof.default_angle).to_radians().tan();
     let mut roof_height = tag_len("roof:height").unwrap_or(if roof_levels > 0.0 {
         roof_levels * style.roof.roof_level_height
+    } else if let (true, Some(_)) = (shape.is_pitched(), angle) {
+        // Skillion rises over the whole depth, the others over half of it.
+        let run = if shape == RoofShape::Skillion {
+            depth
+        } else {
+            depth * 0.5
+        };
+        (run * slope).clamp(0.5, 30.0)
     } else if shape.is_pitched() {
-        if tagged_shape.is_none() && short > 0.0 {
-            (short * 0.5 * slope).clamp(1.5, 8.0)
+        if tagged_shape.is_none() && depth > 0.0 {
+            (depth * 0.5 * slope).clamp(1.5, 8.0)
         } else {
             style.roof.default_pitched_height
         }
@@ -210,7 +231,7 @@ fn resolve(
             across: t.get("roof:orientation").map(|v| v == "across"),
             colour: t.get("roof:colour").or(inherit.roof_colour).map(str::to_string),
             material: t.get("roof:material").map(str::to_string),
-            tagged: tagged_shape.is_some() || t.has("roof:height"),
+            tagged: tagged_shape.is_some() || t.has("roof:height") || angle.is_some(),
         },
         colour: t
             .get("building:colour")
@@ -406,5 +427,16 @@ mod tests {
             10.0,
         );
         assert!(m.wall_top > m.base && m.roof.height >= 0.0);
+        // roof:angle sets the height from the depth: 45° over half of 10 m.
+        let m = mass(
+            &[
+                ("building", "house"),
+                ("roof:shape", "gabled"),
+                ("roof:angle", "45"),
+            ],
+            10.0,
+        );
+        assert!((m.roof.height - 5.0).abs() < 1e-9, "{}", m.roof.height);
+        assert!(m.roof.tagged);
     }
 }

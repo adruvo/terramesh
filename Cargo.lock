@@ -453,6 +453,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "geo-straight-skeleton"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fa81297af607f4dfc27767c772b82022282574b739bcf126751a568ff50db56"
+
+[[package]]
 name = "geo-types"
 version = "0.7.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1444,6 +1450,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "geo",
  "rayon",
  "serde_json",
  "tm-cache",
@@ -1558,8 +1565,11 @@ name = "tm-export"
 version = "0.1.0"
 dependencies = [
  "png",
+ "rayon",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tm-core",
  "tm-geom",
 ]
 
@@ -1568,9 +1578,12 @@ name = "tm-geom"
 version = "0.1.0"
 dependencies = [
  "geo",
+ "geo-straight-skeleton",
  "rayon",
+ "serde",
  "tm-core",
  "tm-mapdata",
+ "tm-osm",
 ]
 
 [[package]]

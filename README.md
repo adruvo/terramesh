@@ -4,7 +4,7 @@ Turn any real place into a game-ready 3D level.
 
 Terramesh reads OpenStreetMap and elevation data for an area you choose and generates terrain, roads, buildings, water and vegetation, exported as glTF for Godot, Unity, Unreal and Blender.
 
-Status: early development (milestone M1 of [docs/plan.md](docs/plan.md)). Architecture: [docs/architecture.md](docs/architecture.md).
+Status: in development, milestones M0 to M7 of [docs/plan.md](docs/plan.md) done. Architecture: [docs/architecture.md](docs/architecture.md).
 
 ## Build
 
@@ -17,8 +17,15 @@ target/release/terramesh inspect --bbox 17.100,48.138,17.118,48.150 --osm fixtur
 target/release/terramesh cache info
 ```
 
+`--profile godot|unity|unreal|blender` picks collision naming and terrain files for the engine; see [docs/engines.md](docs/engines.md).
+An export holds `level.glb` (chunks with terrain, roads, buildings, water, vegetation), `instances.json` (trees and props),
+`terrain/` (heightmaps and splatmaps), `manifest.json`, `IMPORT.txt` and `CREDITS.txt`.
+
 ## Screenshots
 
+![Strečno and the Váh, Blender](docs/screenshots/m6-strecno-blender.jpg)
+![Bratislava old town roofs, Blender](docs/screenshots/m5-old-town-roofs-blender.jpg)
+![Roads in Bratislava, Blender](docs/screenshots/m4-streets-blender.jpg)
 ![Bratislava, 25 km², Godot](docs/screenshots/m2-bratislava-25km2-godot.jpg)
 
 Screenshots are made with `tools/screenshots` (Godot and Blender, scripted).
@@ -27,4 +34,4 @@ Screenshots are made with `tools/screenshots` (Godot and Blender, scripted).
 
 Code: MIT OR Apache-2.0, at your option. Generated levels contain third-party data; every export writes a `CREDITS.txt` with the required attributions.
 
-Map data © OpenStreetMap contributors (ODbL).
+Map data © OpenStreetMap contributors (ODbL). Elevation: Copernicus DEM GLO-30 (© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA).

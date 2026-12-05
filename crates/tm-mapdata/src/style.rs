@@ -35,6 +35,8 @@ pub struct RoofStyle {
     /// the footprint is nearly rectangular, narrow and not too tall.
     pub pitched_max_short_side: f64,
     pub pitched_min_rectangularity: f64,
+    /// Non-rectangular blocks up to this area (m²) also get pitched roofs.
+    pub pitched_max_block_area: f64,
     pub pitched_max_levels: f64,
     pub pitched_shape: String,
     pub roof_level_height: f64,

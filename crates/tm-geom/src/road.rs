@@ -26,7 +26,7 @@ use crate::mesh::Mesh;
 pub const STEP_M: f64 = 4.0;
 /// Road surface above the profile, and terrain under the corridor below it.
 const SURFACE_LIFT: f64 = 0.05;
-const CORRIDOR_SINK: f64 = 0.3;
+pub const CORRIDOR_SINK: f64 = 0.3;
 const SIDEWALK_W: f64 = 2.0;
 const CURB_H: f64 = 0.15;
 const BRIDGE_CLEARANCE: f64 = 5.0;
@@ -263,61 +263,119 @@ pub struct Corridor<'a> {
     pub profile: &'a Profile,
     pub half: f64,
     pub shoulder: f64,
+    /// Terrain target below the profile (roads: [`CORRIDOR_SINK`]; rivers: their depth).
+    pub sink: f64,
+    /// Only lower the terrain (river beds), never raise it.
+    pub only_lower: bool,
 }
 
 /// Write corridors into the heightfield. Where corridors overlap, the
 /// nearest centre line wins; shoulders blend to the original terrain.
 pub fn conform(hf: &mut Heightfield, corridors: &[Corridor]) {
-    let n = hf.nx * hf.ny;
-    let mut best_d = vec![f32::INFINITY; n];
-    let mut target = vec![0.0f32; n];
-    let mut weight = vec![0.0f32; n];
-    let s = hf.spacing;
+    // Segments bucketed into bands of rows; bands run in parallel and see
+    // their segments in corridor order, so the result does not depend on
+    // the thread count.
+    const BAND: usize = 32;
+    struct Seg {
+        a: Local,
+        b: Local,
+        ha: f64,
+        hb: f64,
+        half: f64,
+        shoulder: f64,
+        sink: f64,
+        lower: bool,
+        x0: usize,
+        x1: usize,
+        y0: usize,
+        y1: usize,
+    }
+    let (nx, ny, s, origin) = (hf.nx, hf.ny, hf.spacing, hf.origin);
+    let bands = ny.div_ceil(BAND);
+    let mut buckets: Vec<Vec<Seg>> = (0..bands).map(|_| Vec::new()).collect();
     for c in corridors {
         let p = c.profile;
         let reach = c.half + c.shoulder;
         for i in 1..p.pts.len() {
             let (a, b) = (p.pts[i - 1], p.pts[i]);
-            let (ha, hb) = (p.h[i - 1], p.h[i]);
-            let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let len2 = (dx * dx + dy * dy).max(1e-12);
-            let x0 = ((a.x.min(b.x) - reach - hf.origin.x) / s).floor().max(0.0) as usize;
-            let y0 = ((a.y.min(b.y) - reach - hf.origin.y) / s).floor().max(0.0) as usize;
-            let x1 = ((a.x.max(b.x) + reach - hf.origin.x) / s).ceil();
-            let y1 = ((a.y.max(b.y) + reach - hf.origin.y) / s).ceil();
+            let x1 = ((a.x.max(b.x) + reach - origin.x) / s).ceil();
+            let y1 = ((a.y.max(b.y) + reach - origin.y) / s).ceil();
             if x1 < 0.0 || y1 < 0.0 {
                 continue;
             }
-            for iy in y0..=(y1 as usize).min(hf.ny - 1) {
-                for ix in x0..=(x1 as usize).min(hf.nx - 1) {
-                    let q = hf.pos(ix, iy);
-                    let t = (((q.x - a.x) * dx + (q.y - a.y) * dy) / len2).clamp(0.0, 1.0);
-                    let (px, py) = (a.x + t * dx - q.x, a.y + t * dy - q.y);
-                    let d = (px * px + py * py).sqrt();
-                    if d > reach {
-                        continue;
-                    }
-                    let k = iy * hf.nx + ix;
-                    if (d as f32) < best_d[k] {
-                        best_d[k] = d as f32;
-                        target[k] = (ha + (hb - ha) * t - CORRIDOR_SINK) as f32;
-                        weight[k] = if d <= c.half {
-                            1.0
-                        } else {
-                            let f = ((d - c.half) / c.shoulder.max(1e-6)) as f32;
-                            // Smoothstep from road to terrain.
-                            1.0 - f * f * (3.0 - 2.0 * f)
-                        };
-                    }
-                }
+            let seg = Seg {
+                a,
+                b,
+                ha: p.h[i - 1],
+                hb: p.h[i],
+                half: c.half,
+                shoulder: c.shoulder,
+                sink: c.sink,
+                lower: c.only_lower,
+                x0: ((a.x.min(b.x) - reach - origin.x) / s).floor().max(0.0) as usize,
+                x1: (x1 as usize).min(nx - 1),
+                y0: ((a.y.min(b.y) - reach - origin.y) / s).floor().max(0.0) as usize,
+                y1: (y1 as usize).min(ny - 1),
+            };
+            if seg.y0 > seg.y1 || seg.x0 > seg.x1 {
+                continue;
+            }
+            for band in seg.y0 / BAND..=seg.y1 / BAND {
+                buckets[band].push(Seg { ..seg });
             }
         }
     }
-    hf.data.par_iter_mut().enumerate().for_each(|(k, v)| {
-        if weight[k] > 0.0 {
-            *v = *v * (1.0 - weight[k]) + target[k] * weight[k];
-        }
-    });
+    hf.data
+        .par_chunks_mut(nx * BAND)
+        .zip(buckets.par_iter())
+        .enumerate()
+        .for_each(|(band, (rows, segs))| {
+            if segs.is_empty() {
+                return;
+            }
+            let row0 = band * BAND;
+            let n = rows.len();
+            let mut best_d = vec![f32::INFINITY; n];
+            let mut target = vec![0.0f32; n];
+            let mut weight = vec![0.0f32; n];
+            let mut lower_only = vec![false; n];
+            for g in segs {
+                let (dx, dy) = (g.b.x - g.a.x, g.b.y - g.a.y);
+                let len2 = (dx * dx + dy * dy).max(1e-12);
+                let reach = g.half + g.shoulder;
+                for iy in g.y0.max(row0)..=g.y1.min(row0 + n / nx - 1) {
+                    let qy = origin.y + iy as f64 * s;
+                    for ix in g.x0..=g.x1 {
+                        let qx = origin.x + ix as f64 * s;
+                        let t = (((qx - g.a.x) * dx + (qy - g.a.y) * dy) / len2).clamp(0.0, 1.0);
+                        let (px, py) = (g.a.x + t * dx - qx, g.a.y + t * dy - qy);
+                        let d = (px * px + py * py).sqrt();
+                        if d > reach {
+                            continue;
+                        }
+                        let k = (iy - row0) * nx + ix;
+                        if (d as f32) < best_d[k] {
+                            best_d[k] = d as f32;
+                            target[k] = (g.ha + (g.hb - g.ha) * t - g.sink) as f32;
+                            lower_only[k] = g.lower;
+                            weight[k] = if d <= g.half {
+                                1.0
+                            } else {
+                                let f = ((d - g.half) / g.shoulder.max(1e-6)) as f32;
+                                // Smoothstep from road to terrain.
+                                1.0 - f * f * (3.0 - 2.0 * f)
+                            };
+                        }
+                    }
+                }
+            }
+            for (k, v) in rows.iter_mut().enumerate() {
+                if weight[k] > 0.0 {
+                    let blended = *v * (1.0 - weight[k]) + target[k] * weight[k];
+                    *v = if lower_only[k] { v.min(blended) } else { blended };
+                }
+            }
+        });
 }
 
 /// Corridors of all drawn roads and railways.
@@ -335,6 +393,8 @@ pub fn corridors<'a>(
             profile: p,
             half: e.width / 2.0 + sidewalk_width(e, true).max(sidewalk_width(e, false)) + 0.5,
             shoulder: 6.0,
+            sink: CORRIDOR_SINK,
+            only_lower: false,
         })
         .collect();
     out.extend(
@@ -345,6 +405,8 @@ pub fn corridors<'a>(
                 profile: p,
                 half: 2.5,
                 shoulder: 6.0,
+                sink: CORRIDOR_SINK,
+                only_lower: false,
             }),
     );
     out
@@ -412,7 +474,7 @@ fn miters(pts: &[Local]) -> Vec<((f64, f64), f64)> {
 /// A strip between lateral offsets `o0` and `o1` (left positive) at height
 /// `lift` above the profile. `u` runs from `u0` to `u1` across, `v` along.
 #[allow(clippy::too_many_arguments)]
-fn strip(
+pub(crate) fn strip(
     mesh: &mut Mesh,
     p: &Profile,
     o0: f64,
@@ -485,7 +547,7 @@ fn add(out: &mut BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>>, id: ChunkId, k: RoadMa
 }
 
 /// Cut a profile into pieces per chunk (by segment midpoint).
-fn by_chunk(p: &Profile, grid: &ChunkGrid) -> Vec<(ChunkId, Profile)> {
+pub(crate) fn by_chunk(p: &Profile, grid: &ChunkGrid) -> Vec<(ChunkId, Profile)> {
     let mut out: Vec<(ChunkId, Profile)> = Vec::new();
     for i in 0..p.pts.len() - 1 {
         let (a, b) = (p.pts[i], p.pts[i + 1]);
@@ -849,6 +911,8 @@ mod tests {
                 profile: &p,
                 half: 4.0,
                 shoulder: 6.0,
+                sink: CORRIDOR_SINK,
+                only_lower: false,
             }],
         );
         let at = |y: f64| hf.sample(Local::new(0.0, y));

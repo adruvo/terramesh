@@ -138,7 +138,7 @@ impl GroundGrid {
 }
 
 /// Fill every sample whose centre is inside `poly` (even-odd, holes respected).
-fn fill_polygon(hf: &Spec, poly: &Polygon<f64>, mut put: impl FnMut(usize, usize)) {
+pub(crate) fn fill_polygon(hf: &Spec, poly: &Polygon<f64>, mut put: impl FnMut(usize, usize)) {
     let rings: Vec<&LineString<f64>> = std::iter::once(poly.exterior()).chain(poly.interiors()).collect();
     let (mut ymin, mut ymax) = (f64::MAX, f64::MIN);
     for c in poly.exterior().0.iter() {
@@ -318,6 +318,80 @@ pub fn chunk_texture(
         }
     });
     out
+}
+
+/// Open ground (grass, meadow, scrub, farmland) steeper than `max_deg`
+/// becomes rock. Forests stay: they grow on steep slopes.
+pub fn rock_on_slopes(g: &mut GroundGrid, hf: &tm_core::Heightfield, max_deg: f64) {
+    let limit = max_deg.to_radians().tan() as f32;
+    let spec = g.spec;
+    let d = hf.spacing;
+    g.data.par_chunks_mut(spec.nx).enumerate().for_each(|(iy, row)| {
+        for (ix, v) in row.iter_mut().enumerate() {
+            if !matches!(
+                *v,
+                Ground::Grass | Ground::Meadow | Ground::Scrub | Ground::Farmland
+            ) {
+                continue;
+            }
+            let p = spec.center(ix, iy);
+            let gx = hf.sample(Local::new(p.x + d, p.y)) - hf.sample(Local::new(p.x - d, p.y));
+            let gy = hf.sample(Local::new(p.x, p.y + d)) - hf.sample(Local::new(p.x, p.y - d));
+            if (gx * gx + gy * gy).sqrt() / (2.0 * d as f32) > limit {
+                *v = Ground::Rock;
+            }
+        }
+    });
+}
+
+/// Splat weights as two RGBA images of `size x size` covering `extent_m` from
+/// the grid's south-west corner, row 0 = north.
+/// Image 0: grass and meadow, forest, rock, paved (urban, industrial,
+/// paved, asphalt, paths, rails); image 1: farmland, sand, water, scrub and
+/// wetland. Each pixel is the share of 2 x 2 ground samples around it.
+pub fn splatmaps(g: &GroundGrid, size: usize, extent_m: f64) -> [Vec<u8>; 2] {
+    let mut a = vec![0u8; size * size * 4];
+    let mut b = vec![0u8; size * size * 4];
+    let step = extent_m / (size - 1) as f64;
+    let s = g.spec;
+    a.par_chunks_mut(size * 4)
+        .zip(b.par_chunks_mut(size * 4))
+        .enumerate()
+        .for_each(|(row, (ra, rb))| {
+            let y = s.origin.y + extent_m - row as f64 * step;
+            for col in 0..size {
+                let x = s.origin.x + col as f64 * step;
+                let mut w = [0u32; 8];
+                for (dx, dy) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
+                    let fx = ((x + dx * s.spacing - s.origin.x) / s.spacing).floor();
+                    let fy = ((y + dy * s.spacing - s.origin.y) / s.spacing).floor();
+                    let ix = (fx.max(0.0) as usize).min(s.nx - 1);
+                    let iy = (fy.max(0.0) as usize).min(s.ny - 1);
+                    let k = match g.get(ix, iy) {
+                        Ground::Grass | Ground::Meadow => 0,
+                        Ground::Forest => 1,
+                        Ground::Rock => 2,
+                        Ground::Urban
+                        | Ground::Industrial
+                        | Ground::Paved
+                        | Ground::Asphalt
+                        | Ground::Path
+                        | Ground::Rail => 3,
+                        Ground::Farmland => 4,
+                        Ground::Sand => 5,
+                        Ground::Water => 6,
+                        Ground::Scrub | Ground::Wetland => 7,
+                    };
+                    w[k] += 1;
+                }
+                let px = col * 4;
+                for c in 0..4 {
+                    ra[px + c] = (w[c] * 255 / 4) as u8;
+                    rb[px + c] = (w[c + 4] * 255 / 4) as u8;
+                }
+            }
+        });
+    [a, b]
 }
 
 #[cfg(test)]

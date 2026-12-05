@@ -209,6 +209,9 @@ struct Materials {
     textures: std::collections::BTreeMap<u8, usize>,
     materials: std::collections::BTreeMap<tm_geom::building::MatKey, usize>,
     roads: std::collections::BTreeMap<tm_geom::road::RoadMat, usize>,
+    water: Option<usize>,
+    vegetation: Option<usize>,
+    collision: Option<usize>,
 }
 
 impl Materials {
@@ -282,6 +285,144 @@ impl Materials {
     }
 }
 
+impl Materials {
+    fn water(&mut self, glb: &mut tm_export::GlbBuilder) -> usize {
+        *self.water.get_or_insert_with(|| {
+            let mut d = tm_export::MaterialDesc::matte("water", [0.16, 0.32, 0.42, 1.0]);
+            d.roughness = 0.08;
+            glb.add_material(&d)
+        })
+    }
+
+    fn vegetation(&mut self, glb: &mut tm_export::GlbBuilder) -> usize {
+        *self.vegetation.get_or_insert_with(|| {
+            use tm_geom::vegetation::{PALETTE_SIZE, palette_rgb};
+            let s = PALETTE_SIZE as u32;
+            let tex = glb.add_texture_rgb("vegetation_palette", &palette_rgb(), s, s);
+            let mut d = tm_export::MaterialDesc::matte("vegetation", [1.0; 4]);
+            d.texture = Some(tex);
+            glb.add_material(&d)
+        })
+    }
+}
+
+impl Materials {
+    fn collision(&mut self, glb: &mut tm_export::GlbBuilder) -> usize {
+        *self.collision.get_or_insert_with(|| {
+            glb.add_material(&tm_export::MaterialDesc::matte("collision", [1.0, 0.0, 1.0, 1.0]))
+        })
+    }
+}
+
+/// Heightmaps and splatmaps for the profile, in `<out>/terrain/`. Returns their metadata.
+fn terrain_extras(
+    out: &std::path::Path,
+    profile: Profile,
+    hf: &tm_core::Heightfield,
+    g: &tm_geom::ground::GroundGrid,
+    width_m: f64,
+    height_m: f64,
+) -> Result<Vec<tm_export::heightmap::Meta>> {
+    use tm_export::heightmap as hm;
+    let dir = out.join("terrain");
+    std::fs::create_dir_all(&dir)?;
+    // A square covering the whole level from its south-west corner.
+    let extent = width_m.max(height_m);
+    let want = (extent / hf.spacing).round() as usize + 1;
+    let mut metas = Vec::new();
+    let write_splat = |size: usize| -> Result<()> {
+        let [a, b] = tm_geom::ground::splatmaps(g, size, extent);
+        for (i, img) in [a, b].iter().enumerate() {
+            let f = std::fs::File::create(dir.join(format!("splat_{i}.png")))?;
+            hm::write_png_rgba(img, size, std::io::BufWriter::new(f))?;
+        }
+        Ok(())
+    };
+    match profile {
+        Profile::Godot | Profile::Unity => {
+            let size = hm::engine_size(want, false);
+            let sq = hm::resample(hf, size, extent);
+            let mut f = std::io::BufWriter::new(std::fs::File::create(dir.join("height.r16"))?);
+            let (lo, hi) = hm::write_r16(&sq, &mut f)?;
+            metas.push(hm::meta(&sq, "terrain/height.r16", "r16le", lo, hi));
+            if profile == Profile::Godot {
+                let mut f = std::io::BufWriter::new(std::fs::File::create(dir.join("height.exr"))?);
+                hm::write_exr(&sq, &mut f)?;
+                metas.push(hm::meta(&sq, "terrain/height.exr", "exr_float_metres", lo, hi));
+            }
+            write_splat(size)?;
+        }
+        Profile::Unreal => {
+            let size = hm::engine_size(want, true);
+            let sq = hm::resample(hf, size, extent);
+            let f = std::fs::File::create(dir.join("height.png"))?;
+            let (lo, hi) = hm::write_png16(&sq, std::io::BufWriter::new(f))?;
+            metas.push(hm::meta(&sq, "terrain/height.png", "png16", lo, hi));
+            write_splat(size)?;
+        }
+        Profile::Blender => {
+            let size = want.min(8193);
+            let sq = hm::resample(hf, size, extent);
+            let mut f = std::io::BufWriter::new(std::fs::File::create(dir.join("height.exr"))?);
+            hm::write_exr(&sq, &mut f)?;
+            let (lo, hi) = sq
+                .data
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+            metas.push(hm::meta(&sq, "terrain/height.exr", "exr_float_metres", lo, hi));
+        }
+    }
+    let legend = serde_json::json!({
+        "heightmaps": metas,
+        "splatmaps": {
+            "files": ["terrain/splat_0.png", "terrain/splat_1.png"],
+            "channels": {
+                "splat_0": ["grass_meadow", "forest_floor", "rock", "paved"],
+                "splat_1": ["farmland", "sand", "water", "scrub_wetland"]
+            },
+            "row_order": "row 0 is north"
+        }
+    });
+    std::fs::write(dir.join("terrain.json"), serde_json::to_vec_pretty(&legend)?)?;
+    Ok(metas)
+}
+
+/// Import instructions for the profile, written to IMPORT.txt.
+fn import_text(profile: Profile, metas: &[tm_export::heightmap::Meta]) -> String {
+    let mut s = String::from("Terramesh export - import notes\n\n");
+    s += "level.glb: chunks as child nodes of `terramesh_level`, glTF axes (+y up, -z north), metres.\n";
+    s += "instances.json: trees and props by kind, [x, y, z, yaw, scale] in the same axes.\n";
+    s += "terrain/: heightmaps and splatmaps, described in terrain/terrain.json.\n\n";
+    s += match profile {
+        Profile::Godot => {
+            "Godot 4: drop level.glb into the project. Nodes named `terrain-col` get a static trimesh body, `buildings-colonly` become collision boxes only. For Terrain3D import terrain/height.exr (heights in metres) or height.r16 with the range below.\n"
+        }
+        Profile::Unity => {
+            "Unity: import level.glb with glTFast. `<chunk>_collision` nodes hold building collision boxes: add a MeshCollider to them and disable their renderer. For Unity Terrain import terrain/height.r16 (Byte order: Windows, depth 16 bit) with the size and height below; splat_0/1.png are alphamaps.\n"
+        }
+        Profile::Unreal => {
+            "Unreal 5: import level.glb (Interchange). `UCX_<mesh>_NN` nodes are convex collision boxes for the building mesh of the same chunk (verify they attach; see docs/engines.md). For Landscape import terrain/height.png with the scale below.\n"
+        }
+        Profile::Blender => {
+            "Blender: File > Import > glTF 2.0. terrain/height.exr holds heights in metres for displacement.\n"
+        }
+    };
+    for m in metas {
+        s += &format!(
+            "\n{}: {} x {} px, {:.2} m per pixel, heights {:.2} to {:.2} m",
+            m.file, m.width, m.height, m.metres_per_pixel, m.min_height_m, m.max_height_m
+        );
+        if profile == Profile::Unreal {
+            s += &format!(
+                ", Unreal scale X {:.2} Y {:.2} Z {:.2}",
+                m.unreal_scale_cm[0], m.unreal_scale_cm[1], m.unreal_scale_cm[2]
+            );
+        }
+        s += "\n";
+    }
+    s
+}
+
 /// Ground texture resolution in metres per pixel.
 const GROUND_TEXEL_M: f64 = 1.0;
 
@@ -338,6 +479,16 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     let mut road_data: Option<RoadData> = None;
     let mut road_parts: std::collections::BTreeMap<tm_core::ChunkId, Vec<(tm_geom::road::RoadMat, Mesh)>> =
         Default::default();
+    type WaterData = (
+        Vec<(usize, tm_geom::road::Profile)>,
+        Vec<tm_geom::water::WaterArea>,
+        tm_geom::water::SurfaceIndex,
+    );
+    let mut water_data: Option<WaterData> = None;
+    let mut water_parts: std::collections::BTreeMap<tm_core::ChunkId, Mesh> = Default::default();
+    let mut instances: Vec<tm_geom::vegetation::Instance> = Vec::new();
+    let mut vegetation_parts: std::collections::BTreeMap<tm_core::ChunkId, Mesh> = Default::default();
+    let mut collision_parts: std::collections::BTreeMap<tm_core::ChunkId, Vec<Mesh>> = Default::default();
     let mut building_parts: std::collections::BTreeMap<
         tm_core::ChunkId,
         Vec<(tm_geom::building::MatKey, Mesh)>,
@@ -392,8 +543,17 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         nx: (last.x - first.x + 1) as usize * px,
                         ny: (last.y - first.y + 1) as usize * px,
                     };
-                    ground_grid = Some(ground::classify(m, spec));
+                    let t0 = std::time::Instant::now();
+                    let mut g = ground::classify(m, spec);
+                    tracing::debug!(ms = t0.elapsed().as_millis() as u64, "classify");
                     let mut h = loaded.heightfield;
+                    // Water levels and road profiles from the original terrain.
+                    let water = settings.water.then(|| {
+                        let wp = tm_geom::water::waterway_profiles(&m.lines, &h);
+                        let areas = tm_geom::water::water_areas(m, &wp, &h);
+                        (wp, areas)
+                    });
+                    tracing::debug!(ms = t0.elapsed().as_millis() as u64, "water levels");
                     if settings.roads {
                         let (nh, rp) = tm_geom::road::road_profiles(&m.roads, &h);
                         let rails = tm_geom::road::rail_profiles(m, &h);
@@ -401,6 +561,21 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         tm_geom::road::conform(&mut h, &cs);
                         road_data = Some((nh, rp, rails));
                     }
+                    tracing::debug!(ms = t0.elapsed().as_millis() as u64, "roads conformed");
+                    if let Some((wp, areas)) = water {
+                        let idx = tm_geom::water::SurfaceIndex::new(&wp);
+                        tm_geom::road::conform(&mut h, &tm_geom::water::corridors(&m.lines, &wp));
+                        tm_geom::water::carve_areas(&mut h, &areas, &idx);
+                        water_data = Some((wp, areas, idx));
+                    }
+                    tracing::debug!(ms = t0.elapsed().as_millis() as u64, "water carved");
+                    ground::rock_on_slopes(&mut g, &h, 40.0);
+                    tracing::debug!(ms = t0.elapsed().as_millis() as u64, "rock");
+                    if settings.vegetation {
+                        instances = tm_geom::vegetation::place(m, &g, &h);
+                    }
+                    tracing::debug!(ms = t0.elapsed().as_millis() as u64, "vegetation placed");
+                    ground_grid = Some(g);
                     hf = Some(h);
                 }
                 Stage::Chunks => {
@@ -424,6 +599,15 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         let m = map.as_ref().expect("map built");
                         road_parts = tm_geom::road::meshes(m, nh, rp, rails, h, &grid, &chunk_ids);
                     }
+                    if let Some((wp, areas, idx)) = &water_data {
+                        let m = map.as_ref().expect("map built");
+                        water_parts = tm_geom::water::meshes(m, areas, wp, idx, &grid, &chunk_ids);
+                    }
+                    vegetation_parts = tm_geom::vegetation::meshes(&instances, &grid, &chunk_ids);
+                    if settings.buildings && settings.profile != Profile::Blender {
+                        let m = map.as_ref().expect("map built");
+                        collision_parts = tm_geom::building::collision_boxes(&m.buildings, h, &grid, &chunk_ids);
+                    }
                     if settings.buildings {
                         let m = map.as_ref().expect("map built");
                         building_parts = tm_geom::building::per_chunk(&m.buildings, h, &grid, &chunk_ids);
@@ -443,7 +627,35 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         mat.texture = Some(t);
                         let mat = glb.add_material(&mat);
                         let m = glb.add_mesh(&format!("{name}_terrain"), mesh, mat);
-                        glb.add_node("terrain", m, [0.0; 3], Some(node));
+                        // Godot builds a static trimesh body from the `-col` suffix.
+                        let terrain_node = if settings.profile == Profile::Godot { "terrain-col" } else { "terrain" };
+                        glb.add_node(terrain_node, m, [0.0; 3], Some(node));
+                        if let Some(boxes) = collision_parts.get(id) {
+                            let cmat = mats.collision(&mut glb);
+                            match settings.profile {
+                                Profile::Godot | Profile::Unity => {
+                                    let mut all = Mesh::default();
+                                    for b in boxes {
+                                        all.append(b);
+                                    }
+                                    let cm = glb.add_mesh(&format!("{name}_building_collision"), &all, cmat);
+                                    let n = if settings.profile == Profile::Godot {
+                                        "buildings-colonly".to_string()
+                                    } else {
+                                        format!("{name}_collision")
+                                    };
+                                    glb.add_node(&n, cm, [0.0; 3], Some(node));
+                                }
+                                Profile::Unreal => {
+                                    for (k, b) in boxes.iter().enumerate() {
+                                        let n = format!("UCX_{name}_buildings_{k:02}");
+                                        let cm = glb.add_mesh(&n, b, cmat);
+                                        glb.add_node(&n, cm, [0.0; 3], Some(node));
+                                    }
+                                }
+                                Profile::Blender => {}
+                            }
+                        }
                         let mut road_tris = 0;
                         if let Some(parts) = road_parts.get(id) {
                             let list: Vec<(&Mesh, usize)> =
@@ -451,6 +663,18 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             road_tris = parts.iter().map(|(_, m)| m.triangle_count()).sum::<usize>();
                             let rm = glb.add_mesh_multi(&format!("{name}_roads"), &list);
                             glb.add_node("roads", rm, [0.0; 3], Some(node));
+                        }
+                        if let Some(wm) = water_parts.get(id) {
+                            let mat = mats.water(&mut glb);
+                            let m = glb.add_mesh(&format!("{name}_water"), wm, mat);
+                            glb.add_node("water", m, [0.0; 3], Some(node));
+                        }
+                        let mut vegetation_tris = 0;
+                        if let Some(vm) = vegetation_parts.get(id) {
+                            vegetation_tris = vm.triangle_count();
+                            let mat = mats.vegetation(&mut glb);
+                            let m = glb.add_mesh(&format!("{name}_vegetation"), vm, mat);
+                            glb.add_node("vegetation", m, [0.0; 3], Some(node));
                         }
                         let mut building_tris = 0;
                         if let Some(parts) = building_parts.get(id) {
@@ -466,10 +690,27 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             "terrain_triangles": mesh.triangle_count(),
                             "building_triangles": building_tris,
                             "road_triangles": road_tris,
+                            "vegetation_triangles": vegetation_tris,
                         }));
                     }
                     let generator = format!("terramesh {}", env!("CARGO_PKG_VERSION"));
-                    glb.write(&args.out.join("level.glb"), &generator, &credits.short())?;
+                    // The GLB write is I/O bound and single-threaded: build the
+                    // terrain files alongside it.
+                    let (written, extras) = rayon::join(
+                        || glb.write(&args.out.join("level.glb"), &generator, &credits.short()),
+                        || {
+                            terrain_extras(
+                                &args.out,
+                                settings.profile,
+                                hf.as_ref().expect("ground built"),
+                                ground_grid.as_ref().expect("ground classified"),
+                                (chunk_ids.last().expect("chunks").x - chunk_ids[0].x + 1) as f64 * grid.size,
+                                (chunk_ids.last().expect("chunks").y - chunk_ids[0].y + 1) as f64 * grid.size,
+                            )
+                        },
+                    );
+                    written?;
+                    let extras = extras?;
                     let (hmin, hmax) = hf.as_ref().map(|h| h.min_max()).unwrap_or((0.0, 0.0));
                     let manifest = serde_json::json!({
                         "generator": generator,
@@ -480,13 +721,28 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         "height_range": [hmin, hmax],
                         "chunk_size": grid.size,
                         "chunks": chunks_json,
-                        "files": {"level": "level.glb"},
+                        "files": {"level": "level.glb", "instances": "instances.json"},
                     });
                     std::fs::write(
                         args.out.join("manifest.json"),
                         serde_json::to_vec_pretty(&manifest)?,
                     )?;
                     std::fs::write(args.out.join("CREDITS.txt"), credits.text())?;
+                    std::fs::write(args.out.join("IMPORT.txt"), import_text(settings.profile, &extras))?;
+                    // Instances for engines that place their own models: glTF axes,
+                    // relative to the level origin, grouped by kind.
+                    let mut by_kind: std::collections::BTreeMap<String, Vec<[f64; 5]>> = Default::default();
+                    for i in &instances {
+                        let k = serde_json::to_value(i.kind)?.as_str().unwrap_or("other").to_string();
+                        let r = |v: f64| (v * 100.0).round() / 100.0;
+                        by_kind.entry(k).or_default().push([r(i.x), r(i.z), r(-i.y), r(i.yaw), r(i.scale)]);
+                    }
+                    let inst = serde_json::json!({
+                        "format": "per kind: [x, y, z, yaw_radians, scale] in glTF axes (+y up, -z north), metres from the level origin",
+                        "count": instances.len(),
+                        "instances": by_kind,
+                    });
+                    std::fs::write(args.out.join("instances.json"), serde_json::to_vec(&inst)?)?;
                     if args.debug {
                         let m = map.as_ref().expect("map built");
                         let dir = args.out.join("debug");

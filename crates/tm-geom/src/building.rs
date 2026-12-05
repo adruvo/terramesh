@@ -6,7 +6,9 @@
 //! L-shaped or irregular footprints. Wall tops follow the same function, so
 //! gable ends close by themselves. See ADR 0004.
 
-use geo::{BooleanOps, Coord, LineString, MinimumRotatedRect, MultiPolygon, Polygon, TriangulateEarcut};
+use geo::{
+    Area, BooleanOps, Coord, LineString, MinimumRotatedRect, MultiPolygon, Polygon, TriangulateEarcut,
+};
 use tm_core::{Heightfield, Local};
 use tm_mapdata::{Building, Mass, RoofShape};
 
@@ -155,6 +157,7 @@ impl RoofFrame {
             RoofShape::Flat => 0.0,
             RoofShape::Skillion => h * (0.5 - t / (2.0 * hw)),
             RoofShape::Gabled => h * (1.0 - t.abs() / hw),
+            RoofShape::Round => h * (1.0 - (t / hw).powi(2)).max(0.0).sqrt(),
             RoofShape::Hipped if hl > hw => h * (1.0 - t.abs() / hw).min((hl - s.abs()) / hw),
             _ => h * (1.0 - s.abs() / hl).min(1.0 - t.abs() / hw),
         };
@@ -171,6 +174,12 @@ impl RoofFrame {
         };
         match self.shape {
             RoofShape::Flat | RoofShape::Skillion => vec![poly(&[(-l, -w), (l, -w), (l, w), (-l, w)])],
+            RoofShape::Round => (0..8)
+                .map(|i| {
+                    let (t0, t1) = (-w + 2.0 * w * i as f64 / 8.0, -w + 2.0 * w * (i + 1) as f64 / 8.0);
+                    poly(&[(-l, t0), (l, t0), (l, t1), (-l, t1)])
+                })
+                .collect(),
             RoofShape::Gabled => vec![
                 poly(&[(-l, 0.0), (l, 0.0), (l, w), (-l, w)]),
                 poly(&[(-l, -w), (l, -w), (l, 0.0), (-l, 0.0)]),
@@ -195,11 +204,13 @@ impl RoofFrame {
 }
 
 fn roof_frame(m: &Mass) -> RoofFrame {
-    // Shapes we draw: flat, skillion, gabled, hipped, pyramidal. Others map to the closest.
+    // Fallback for shapes the skeleton or radial roofs did not build
+    // (and the main method for flat, skillion and round roofs).
     let shape = match m.roof.shape {
         RoofShape::Flat => RoofShape::Flat,
         RoofShape::Skillion => RoofShape::Skillion,
-        RoofShape::Gabled | RoofShape::Gambrel | RoofShape::Saltbox | RoofShape::Round => RoofShape::Gabled,
+        RoofShape::Round => RoofShape::Round,
+        RoofShape::Gabled | RoofShape::Gambrel | RoofShape::Saltbox => RoofShape::Gabled,
         RoofShape::Hipped | RoofShape::HalfHipped | RoofShape::Mansard => RoofShape::Hipped,
         RoofShape::Pyramidal | RoofShape::Dome | RoofShape::Onion => RoofShape::Pyramidal,
     };
@@ -249,7 +260,9 @@ fn roof_frame(m: &Mass) -> RoofFrame {
         hl,
         hw,
     };
-    if shape == RoofShape::Skillion
+    // The slope faces `dir`: for skillion roofs the high side is opposite,
+    // for gabled and round roofs the ridge runs across it.
+    if matches!(shape, RoofShape::Skillion | RoofShape::Gabled | RoofShape::Round)
         && let Some(dir) = m.roof.direction
     {
         // The roof faces `dir` (downhill), so the high side is opposite.
@@ -348,8 +361,57 @@ pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(Ma
 
 /// Walls and roof of one mass. `ground` is the lowest terrain height under
 /// the building outline.
+/// Roof built from the skeleton or as rings, when the shape and footprint allow it.
+fn built_roof(m: &Mass) -> Option<crate::roof::RoofGeom> {
+    use crate::roof::{radial_roof, skeleton_roof};
+    let (fp, h) = (&m.footprint, m.roof.height);
+    if h <= 0.0 {
+        return None;
+    }
+    match m.roof.shape {
+        RoofShape::Flat | RoofShape::Skillion | RoofShape::Round => None,
+        RoofShape::Pyramidal | RoofShape::Dome | RoofShape::Onion => {
+            radial_roof(fp, m.roof.shape, h).or_else(|| skeleton_roof(fp, RoofShape::Hipped, h))
+        }
+        // roof:orientation=across and a tagged slope direction are defined on
+        // rectangles: the frame handles them.
+        _ if m.roof.across == Some(true) => None,
+        RoofShape::Gabled | RoofShape::Gambrel | RoofShape::Saltbox if m.roof.direction.is_some() => None,
+        s => skeleton_roof(fp, s, h).or_else(|| {
+            // No clean gable ends (squares, courtyards): rectangles use the
+            // frame below, other outlines a skeleton hip of the same profile.
+            let rect = fp
+                .exterior()
+                .minimum_rotated_rect()
+                .map(|r| fp.unsigned_area() / r.unsigned_area().max(1e-9))
+                .unwrap_or(0.0);
+            let hip = if s == RoofShape::Gambrel {
+                RoofShape::Mansard
+            } else {
+                RoofShape::Hipped
+            };
+            (rect < 0.9 || !fp.interiors().is_empty())
+                .then(|| skeleton_roof(fp, hip, h))
+                .flatten()
+        }),
+    }
+}
+
 pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
-    let frame = roof_frame(m);
+    let built = built_roof(m);
+    let frame = if built.is_some() {
+        RoofFrame {
+            shape: RoofShape::Flat,
+            height: 0.0,
+            centre: Local::new(0.0, 0.0),
+            u: (1.0, 0.0),
+            v: (0.0, 1.0),
+            hl: 1.0,
+            hw: 1.0,
+        }
+    } else {
+        roof_frame(m)
+    };
     let bottom = if m.base > 0.0 {
         ground + m.base
     } else {
@@ -413,6 +475,22 @@ pub fn mass_meshes(m: &Mass, ground: f64, origin: Local) -> (Mesh, Mesh) {
     }
 
     let mut roof = Mesh::default();
+    if let Some(g) = built {
+        let v = |h: f64| (-(h - v0) / storey) as f32;
+        for (tri, n) in &g.gables {
+            let outward = [n[0] as f32, 0.0, -n[1] as f32];
+            let along = |p: &[f64; 3]| ((p[0] * -n[1] + p[1] * n[0]) / BAY_M) as f32;
+            let pos = tri.map(|p| gl(p[0], p[1], top + p[2], origin));
+            let uv = tri.map(|p| [along(&p), v(top + p[2])]);
+            walls.push_tri(pos, uv, outward);
+        }
+        for (tri, uv) in &g.roof {
+            let pos = tri.map(|p| gl(p[0], p[1], top + p[2], origin));
+            let uv = uv.map(|q| [(q[0] / ROOF_TILE_M) as f32, (-q[1] / ROOF_TILE_M) as f32]);
+            roof.push_tri(pos, uv, [0.0, 1.0, 0.0]);
+        }
+        return (walls, roof);
+    }
     let fp = MultiPolygon::new(vec![m.footprint.clone()]);
     let pieces: Vec<Polygon<f64>> = if frame.shape == RoofShape::Flat {
         vec![m.footprint.clone()]
@@ -473,6 +551,74 @@ pub fn per_chunk(
     }
     for list in out.values_mut() {
         list.sort_by_key(|(k, _)| *k);
+    }
+    out
+}
+
+/// Collision boxes per chunk: one oriented box per mass (minimum rotated
+/// rectangle from 0.3 m below the lowest ground to the top of the roof).
+/// Returned per chunk as one mesh of boxes and as separate convex boxes.
+pub fn collision_boxes(
+    buildings: &[Building],
+    hf: &Heightfield,
+    grid: &tm_core::ChunkGrid,
+    chunks: &[tm_core::ChunkId],
+) -> std::collections::BTreeMap<tm_core::ChunkId, Vec<Mesh>> {
+    use geo::InteriorPoint;
+    let wanted: std::collections::BTreeSet<_> = chunks.iter().copied().collect();
+    let mut out: std::collections::BTreeMap<tm_core::ChunkId, Vec<Mesh>> = Default::default();
+    for b in buildings {
+        let Some(ip) = b.outline.interior_point() else {
+            continue;
+        };
+        let id = grid.chunk_of(Local::new(ip.x(), ip.y()));
+        if !wanted.contains(&id) {
+            continue;
+        }
+        let o = grid.origin(id);
+        let ground = b
+            .outline
+            .exterior()
+            .0
+            .iter()
+            .map(|c| hf.sample(Local::new(c.x, c.y)) as f64)
+            .fold(f64::MAX, f64::min);
+        for m in &b.masses {
+            let Some(r) = m.footprint.exterior().minimum_rotated_rect() else {
+                continue;
+            };
+            let c: Vec<Coord<f64>> = r.exterior().0.iter().take(4).copied().collect();
+            if c.len() < 4 {
+                continue;
+            }
+            let (z0, z1) = (ground - 0.3 + m.base.max(0.0), ground + m.total_height());
+            let p = |k: usize, z: f64| gl(c[k].x, c[k].y, z, o);
+            let mut mesh = Mesh::default();
+            let mid = [
+                ((c[0].x + c[2].x) / 2.0 - o.x) as f32,
+                ((z0 + z1) / 2.0) as f32,
+                -((c[0].y + c[2].y) / 2.0 - o.y) as f32,
+            ];
+            let tri = |mesh: &mut Mesh, a: [f32; 3], b: [f32; 3], d: [f32; 3]| {
+                let cen = [
+                    (a[0] + b[0] + d[0]) / 3.0,
+                    (a[1] + b[1] + d[1]) / 3.0,
+                    (a[2] + b[2] + d[2]) / 3.0,
+                ];
+                let out = [cen[0] - mid[0], cen[1] - mid[1], cen[2] - mid[2]];
+                mesh.push_tri([a, b, d], [[0.0; 2]; 3], out);
+            };
+            for k in 0..4 {
+                let n = (k + 1) % 4;
+                tri(&mut mesh, p(k, z0), p(n, z0), p(n, z1));
+                tri(&mut mesh, p(k, z0), p(n, z1), p(k, z1));
+            }
+            tri(&mut mesh, p(0, z1), p(1, z1), p(2, z1));
+            tri(&mut mesh, p(0, z1), p(2, z1), p(3, z1));
+            tri(&mut mesh, p(0, z0), p(2, z0), p(1, z0));
+            tri(&mut mesh, p(0, z0), p(3, z0), p(2, z0));
+            out.entry(id).or_default().push(mesh);
+        }
     }
     out
 }
