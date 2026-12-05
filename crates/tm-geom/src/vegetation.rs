@@ -38,6 +38,13 @@ pub enum Kind {
     Bollard,
 }
 
+impl Kind {
+    /// Trees and bushes (not street furniture).
+    pub fn is_tree(self) -> bool {
+        matches!(self, Kind::Broadleaf | Kind::Conifer | Kind::Bush)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Instance {
     pub kind: Kind,
@@ -50,6 +57,8 @@ pub struct Instance {
     pub scale: f64,
     /// Model variant (0-2): for broadleaf trees round, tall or wide crown.
     pub variant: u8,
+    /// Where position and height came from.
+    pub source: tm_mapdata::Provenance,
 }
 
 /// Height of a model at scale 1, metres (top of the crown).
@@ -229,6 +238,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
                             yaw: unit(h, 3) * std::f64::consts::TAU,
                             scale: 0.55 + 0.15 * roll,
                             variant: pos_variant(c.x, c.y),
+                            source: tm_mapdata::Provenance::Modelled,
                         });
                     }
                     _ => return None,
@@ -245,6 +255,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
                     yaw: unit(h, 3) * std::f64::consts::TAU,
                     scale: 0.8 + 0.45 * unit(mix(h), 0),
                     variant: pos_variant(p.x, p.y),
+                    source: tm_mapdata::Provenance::Modelled,
                 })
             })
         })
@@ -286,6 +297,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
                     z: hf.sample(p) as f64,
                     yaw: unit(h, 1) * std::f64::consts::TAU,
                     scale: (f64::from(height) / model_height(kind, variant)).clamp(0.25, 4.0),
+                    source: tm_mapdata::Provenance::Measured,
                     variant,
                 })
             })
@@ -336,6 +348,11 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
             yaw: unit(h, 1) * std::f64::consts::TAU,
             scale,
             variant,
+            source: if pt.height.is_some() {
+                tm_mapdata::Provenance::Tagged
+            } else {
+                tm_mapdata::Provenance::Mapped
+            },
         });
     }
     for l in map.lines.iter().filter(|l| l.kind == LineKind::TreeRow) {
@@ -356,6 +373,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
                         yaw: unit(h, 0) * std::f64::consts::TAU,
                         scale: 0.7 + 0.2 * unit(h, 1),
                         variant: pos_variant(p.x, p.y),
+                        source: tm_mapdata::Provenance::Mapped,
                     });
                 }
                 t += 8.0;
@@ -776,6 +794,7 @@ mod tests {
             yaw: 0.7,
             scale: 1.3,
             variant: 1,
+            source: tm_mapdata::Provenance::Modelled,
         }];
         let id = grid.chunk_of(Local::new(300.0, 40.0));
         let merged = &meshes(&inst, &grid, &[id])[&id];

@@ -911,6 +911,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         "height_range": [hmin, hmax],
                         "chunk_size": grid.size,
                         "skipped": map.as_ref().map(|m| m.stats.clone()).unwrap_or_default(),
+                        "provenance": provenance(map.as_ref(), &instances),
                         "chunks": chunk_entries.iter().map(|(j, _)| j).collect::<Vec<_>>(),
                         "files": if tile_files.is_empty() {
                             serde_json::json!({"level": "level.glb", "instances": "instances.json"})
@@ -983,4 +984,26 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
     }
     println!("wrote {}", args.out.display());
     Ok(())
+}
+
+/// Counts of values by where they came from (plan-fidelity.md M19): building
+/// heights per mass and trees (position and height).
+fn provenance(
+    map: Option<&tm_mapdata::MapData>,
+    instances: &[tm_geom::vegetation::Instance],
+) -> serde_json::Value {
+    use std::collections::BTreeMap;
+    let mut heights: BTreeMap<tm_mapdata::Provenance, usize> = BTreeMap::new();
+    for m in map
+        .iter()
+        .flat_map(|m| m.buildings.iter())
+        .flat_map(|b| b.masses.iter())
+    {
+        *heights.entry(m.height_source).or_default() += 1;
+    }
+    let mut trees: BTreeMap<tm_mapdata::Provenance, usize> = BTreeMap::new();
+    for i in instances.iter().filter(|i| i.kind.is_tree()) {
+        *trees.entry(i.source).or_default() += 1;
+    }
+    serde_json::json!({ "building_height": heights, "trees": trees })
 }

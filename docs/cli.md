@@ -43,7 +43,8 @@ terramesh generate --bbox 17.100,48.138,17.118,48.150 --out out/old-town
 
 `level.glb` or `tiles/tile_X_Y.glb`, `instances.json`, `terrain/` (heightmaps, splatmaps),
 `manifest.json`, `IMPORT.txt`, `CREDITS.txt`. The manifest lists chunks, tiles, height range,
-data sources and the features skipped for bad data.
+data sources and the features skipped for bad data. `provenance` counts building heights and trees by source (`measured`, `tagged`, `mapped`,
+`modelled`, `default`; [plan-fidelity.md](plan-fidelity.md)).
 
 ### Progress events
 

@@ -10,7 +10,9 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - Licences: only open data that allows a redistributed derived level; every source used goes into CREDITS.txt; dl-de/by and CC BY data stay attributed per layer; no imagery is stored in exports, only derived values.
 - Milestone rules of [plan.md](plan.md) apply (done-when list, docs, benchmark, Godot and Blender screenshots, ADR, commit and push).
 
-## M19 - Fidelity report (measure first)
+## M19 - Fidelity report (measure first) - in progress
+
+- Done 2026-12-06: provenance per building mass (`height_source`) and tree (`source`), counts in `manifest.json`. Old town: building heights 1728 tagged, 1011 default (37 %); trees 1243 mapped, 369 modelled, 29 tagged. Rural (live canopy): 1575 of 1582 building heights default (99.6 %); 247,450 trees measured.
 
 - `tools/fidelity`: per fixture and test city, compare the level with independent references: building height vs national nDSM (SK, CZ), roof colour vs orthophoto, tree positions and heights vs a city register (Vienna), ground class vs orthophoto. Output: error metrics plus the share of values by provenance (tag, measured, model, default).
 - Provenance fields in the manifest (per building and tree, counts per chunk).

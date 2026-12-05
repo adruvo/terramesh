@@ -21,6 +21,26 @@ use serde::{Deserialize, Serialize};
 use tm_core::{Bbox, Local, Projection};
 use tm_osm::OsmData;
 
+/// Where a value came from, best first (plan-fidelity.md: measured beats
+/// mapped beats modelled beats default). Counted in the manifest.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Provenance {
+    /// Measured by a sensor (canopy height model, surface model).
+    Measured,
+    /// Given by a tag (`height`, `building:levels`, tree `height`).
+    Tagged,
+    /// Object is mapped, its size is a default.
+    Mapped,
+    /// Placed or sized by a model (random fill, allometry).
+    Modelled,
+    /// Style default by type.
+    #[default]
+    Default,
+}
+
 pub use areas::{Area, AreaKind, Line, LineKind, Point, PointKind};
 pub use buildings::{Building, Mass, Roof, RoofShape};
 pub use roads::{RoadClass, RoadEdge, RoadNetwork, RoadNode};

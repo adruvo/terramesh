@@ -871,6 +871,7 @@ mod tests {
             colour: None,
             material: None,
             levels: None,
+            height_source: Default::default(),
         }
     }
 

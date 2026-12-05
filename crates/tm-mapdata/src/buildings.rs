@@ -84,6 +84,9 @@ pub struct Mass {
     pub colour: Option<String>,
     pub material: Option<String>,
     pub levels: Option<f64>,
+    /// Where `wall_top` came from.
+    #[serde(default)]
+    pub height_source: crate::Provenance,
 }
 
 impl Mass {
@@ -211,6 +214,11 @@ fn resolve(
     }
 
     let total = tag_len("height");
+    let height_source = if total.is_some() || levels.is_some() {
+        crate::Provenance::Tagged
+    } else {
+        crate::Provenance::Default
+    };
     let wall_top = match total {
         Some(h) => {
             // Tagged total height includes the roof.
@@ -255,6 +263,7 @@ fn resolve(
             .or(inherit.material)
             .map(str::to_string),
         levels,
+        height_source,
     }
 }
 
