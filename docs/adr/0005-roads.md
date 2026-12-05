@@ -36,12 +36,13 @@ Date: 2026-12-05. Status: accepted.
 
 `terramesh generate --debug` writes `debug/junctions.json`;
 `tools/screenshots/junction_sheet.py` renders 50 random junctions of the old
-town top-down (`docs/screenshots/m4-junction-review.jpg`, seed 1). Visibly
-wrong: 5 of 50 (10 %): two where tram tracks and a road overlap at a
-platform, one dual carriageway where both halves build separate overlapping
-hulls, two where a footway touches a road and the hull covers grass. The
-target was under 10 %, so the dual carriageway merge below is the first
-follow-up.
+town top-down (`docs/screenshots/m4-junction-review.jpg`, seed 1). First
+pass: 5 of 50 wrong (10 %, not under the limit). Fix: where vehicular roads
+meet, only they shape the junction hull and set the trim radius; footways and
+paths join it without widening it over verges. Second pass on the same 50:
+4 of 50 wrong (8 %): #2 and #16 where tram or rail tracks cross a road at a
+platform, #29 and #43 where the halves of a dual carriageway build
+overlapping hulls. The dual carriageway merge below fixes the last two.
 
 ## Deferred
 

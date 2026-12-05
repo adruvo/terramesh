@@ -67,7 +67,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Result:** 16,457 buildings of Bratislava build in about 0.1 s (whole 25 km² run 5.6 s); walls start at the lowest terrain along the outline and reach 0.3 m below it (unit test on a slope); the old town renders as a town in Godot and Blender (`docs/screenshots/m3-*.jpg`), Unity and Unreal checks are in M9 with the other import tests. The facade atlas is procedural and our own instead of an OSM2World-style CC0 subset. Courtyard blocks keep flat roofs until the straight skeleton in M5. See `docs/adr/0004-buildings.md`.
 
-## M4 - Roads (about 3 weeks) - done 2026-12-05 with deferrals
+## M4 - Roads (about 3 weeks) - done 2026-12-05 (deferrals in ADR 0005)
 
 - Width and lane interpretation ported from osm2streets; ribbons with miter joins and arc-length UVs.
 - Junction polygons and road trimming; dual carriageway merge and short-link collapse.
@@ -77,7 +77,7 @@ The plan below delivers all of that. What is left after it (the remaining 10% or
 
 **Done when:** no road z-fighting or floating in fixtures; junction review of 50 random junctions in the old town with under 10% visibly wrong; roads follow hills without spikes.
 
-**Result:** roads, sidewalks with curbs, junctions, bridges with piers, railways and trams in all fixtures; terrain conformed with grade clamp, no floating roads seen. Junction review 5 of 50 wrong (10 %, just at the limit); the dual carriageway merge, short-link collapse, crossing decals and tunnels are deferred (ADR 0005). 25 km² in 6.8 s (+21 %, accepted in ADR 0005).
+**Result:** roads, sidewalks with curbs, junctions, bridges with piers, railways and trams in all fixtures; terrain conformed with grade clamp, no floating roads seen. Junction review 4 of 50 wrong (8 %) after making vehicular roads alone shape junction hulls; the dual carriageway merge, short-link collapse, crossing decals and tunnels are deferred (ADR 0005). 25 km² in 6.8 s (+21 %, accepted in ADR 0005).
 
 ## M5 - Roofs complete (about 2 weeks)
 

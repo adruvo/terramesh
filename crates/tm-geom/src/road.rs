@@ -522,11 +522,19 @@ pub fn meshes(
     let net = &map.roads;
     let wanted: BTreeSet<ChunkId> = chunks.iter().copied().collect();
     // Trim radius per node: junctions of 3+ edges keep the widest half width clear.
+    // Where roads for vehicles meet, they alone shape the junction; footways
+    // and paths only join it, so the hull does not spread over verges.
+    let mut has_vehicular = vec![false; net.nodes.len()];
+    for e in net.edges.iter().filter(|e| e.class.is_vehicular()) {
+        has_vehicular[e.from as usize] = true;
+        has_vehicular[e.to as usize] = true;
+    }
+    let shapes = |e: &RoadEdge, n: u32| e.class.is_vehicular() || !has_vehicular[n as usize];
     let mut radius = vec![0.0f64; net.nodes.len()];
     for e in &net.edges {
         let hw = e.width / 2.0;
         for n in [e.from, e.to] {
-            if net.nodes[n as usize].degree >= 3 {
+            if net.nodes[n as usize].degree >= 3 && shapes(e, n) {
                 radius[n as usize] = radius[n as usize].max(hw + 1.0);
             }
         }
@@ -643,7 +651,7 @@ pub fn meshes(
             (e.from, radius[e.from as usize].min(len), 1.0),
             (e.to, (len - radius[e.to as usize]).max(0.0), -1.0),
         ] {
-            if net.nodes[node as usize].degree < 2 {
+            if net.nodes[node as usize].degree < 2 || !shapes(e, node) {
                 continue;
             }
             let (c, _) = p.at(t);
