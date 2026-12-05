@@ -55,7 +55,7 @@ pub fn to_geojson(m: &MapData) -> Value {
             f.push(feature(
                 polygon(p, &mass.footprint),
                 json!({"layer": "building", "kind": b.kind, "base": mass.base, "wall_top": mass.wall_top,
-                       "height": mass.total_height(), "roof": format!("{:?}", mass.roof.shape)}),
+                       "height": mass.total_height(), "roof": format!("{:?}", mass.roof.shape), "height_source": mass.height_source}),
             ));
         }
     }

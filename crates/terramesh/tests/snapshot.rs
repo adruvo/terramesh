@@ -33,6 +33,9 @@ fn old_town_manifest_stats() {
         "building_triangles": sum("building_triangles"),
         "road_triangles": sum("road_triangles"),
         "vegetation_triangles": sum("vegetation_triangles"),
+        "height_default": m["provenance"]["building_height"]["default"],
+        "height_tagged": m["provenance"]["building_height"]["tagged"],
+        "trees_mapped": m["provenance"]["trees"]["mapped"],
     });
     let _ = std::fs::remove_dir_all(&out);
     let path = root().join("crates/terramesh/tests/snapshots/old-town.json");
