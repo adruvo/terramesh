@@ -14,6 +14,11 @@ three.js r187 (crates/tm-gui/ui/vendor/three*, vendor/addons)
   Copyright (c) 2010-2026 three.js authors
   MIT, full text in crates/tm-gui/ui/vendor/LICENSE-three.txt
 
+Material photos (crates/tm-export/assets/cc0/*.jpg)
+  From ambientCG (https://ambientcg.com): Asphalt033, PavingStones150, PavingStones119,
+  Gravel043, Concrete049, RoofingTiles014A, RoofingTiles001. CC0 1.0 (public domain);
+  repeated, resized and re-encoded by tools/assets/build_cc0.py.
+
 Tauri 2 and the Rust crates listed in Cargo.lock
   MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 or similar permissive licences
   (checked with cargo-deny, deny.toml). MPL-2.0 (file-level copyleft) applies

@@ -136,6 +136,16 @@ struct GenerateArgs {
     /// godot (the Godot plugin turns it on and builds MultiMeshes) and unreal.
     #[arg(long, default_value = "auto")]
     instancing: Instancing,
+    /// Surface textures: cc0 = bundled CC0 photo materials (ambientCG) for roads,
+    /// paving, gravel, concrete and roofs; procedural = generated ones only.
+    #[arg(long, value_enum, default_value_t = Textures::Cc0)]
+    textures: Textures,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum Textures {
+    Cc0,
+    Procedural,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -296,6 +306,8 @@ struct Materials {
     water: Option<usize>,
     vegetation: Option<usize>,
     collision: Option<usize>,
+    /// Use the bundled CC0 photo textures where there is one.
+    cc0: bool,
 }
 
 /// Texture indices of one procedural PBR texture set in the GLB.
@@ -323,7 +335,15 @@ impl Materials {
         kind: tm_export::textures::Kind,
     ) -> TextureSet {
         use tm_export::textures as tx;
+        let cc0 = self.cc0;
         *self.textures.entry(kind).or_insert_with(|| {
+            if let Some([albedo, normal, mr]) = cc0.then(|| tx::cc0(kind)).flatten() {
+                return TextureSet {
+                    albedo: glb.add_texture_jpeg(name, albedo),
+                    normal: glb.add_texture_jpeg(&format!("{name}_normal"), normal),
+                    metallic_roughness: glb.add_texture_jpeg(&format!("{name}_mr"), mr),
+                };
+            }
             let [albedo, normal, mr] = &tx::pbr(kind).png;
             TextureSet {
                 albedo: glb.add_texture_png(name, albedo, true),
@@ -387,7 +407,11 @@ impl Materials {
         let (name, colour, kind) = match key {
             RoadMat::Lanes => ("road_lanes", [1.0; 3], tx::Kind::Lanes),
             RoadMat::Asphalt => ("road_asphalt", [1.0; 3], tx::Kind::Asphalt),
-            RoadMat::Paving => ("road_paving", [0.95, 0.9, 0.85], tx::Kind::Paving),
+            RoadMat::Paving => (
+                "road_paving",
+                if self.cc0 { [1.0; 3] } else { [0.95, 0.9, 0.85] },
+                tx::Kind::Paving,
+            ),
             RoadMat::Gravel => ("road_gravel", [1.0; 3], tx::Kind::Gravel),
             RoadMat::Sidewalk => ("sidewalk", [1.0; 3], tx::Kind::Sidewalk),
             RoadMat::Concrete => ("concrete", [1.0; 3], tx::Kind::Concrete),
@@ -809,6 +833,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         buildings: settings.buildings,
                         profile: settings.profile,
                         instancing: args.instancing.enabled(settings.profile),
+                        cc0: args.textures == Textures::Cc0,
                     };
                     let n = args
                         .tile_chunks

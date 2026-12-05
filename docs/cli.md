@@ -32,6 +32,7 @@ terramesh generate --bbox 17.100,48.138,17.118,48.150 --out out/old-town
 | `--instancing auto\|on\|off` | auto | Trees and props once per model with `EXT_mesh_gpu_instancing`; auto = on for `unity` and `blender`, off for `godot` (the Godot plugin turns it on) and `unreal` |
 | `--canopy true\|false` | true | Trees at the positions and heights of the Meta/WRI canopy height model (about 1 m); false = random fill of mapped forests. Off with `--dem` |
 | `--landcover true\|false` | true | Ground under areas OSM does not map from ESA WorldCover 10 m. Off with `--dem` |
+| `--textures cc0\|procedural` | cc0 | Bundled CC0 photo materials for roads, paving, gravel, concrete and roofs, or generated textures only (ADR 0019) |
 | `--seed N` | 0 | Seed for random choices (output is deterministic for a given seed) |
 | `--benchmark` | | Print per-stage timings and peak memory |
 | `--benchmark-json FILE` | | Write the timings as JSON |

@@ -16,6 +16,32 @@ use rayon::prelude::*;
 
 pub const SIZE: usize = 256;
 
+/// The bundled CC0 photo set (ambientCG, ADR 0019) for a kind, as JPEG bytes
+/// (albedo, OpenGL normal, glTF metallic-roughness); `None` keeps the
+/// procedural texture. Built by `tools/assets/build_cc0.py`.
+pub fn cc0(kind: Kind) -> Option<[&'static [u8]; 3]> {
+    macro_rules! set {
+        ($n:literal) => {
+            Some([
+                include_bytes!(concat!("../assets/cc0/", $n, "_albedo.jpg")).as_slice(),
+                include_bytes!(concat!("../assets/cc0/", $n, "_normal.jpg")).as_slice(),
+                include_bytes!(concat!("../assets/cc0/", $n, "_mr.jpg")).as_slice(),
+            ])
+        };
+    }
+    match kind {
+        Kind::Asphalt => set!("asphalt"),
+        Kind::Lanes => set!("lanes"),
+        Kind::Paving => set!("paving"),
+        Kind::Sidewalk => set!("sidewalk"),
+        Kind::Gravel => set!("gravel"),
+        Kind::Concrete => set!("concrete"),
+        Kind::RoofTiles => set!("roof_tiles"),
+        Kind::RoofSlate => set!("roof_slate"),
+        _ => None,
+    }
+}
+
 /// One procedural material texture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {

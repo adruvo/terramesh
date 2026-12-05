@@ -59,11 +59,12 @@ Goal: levels that look like the real place from street level and from the air, w
 - Done when: a coastal bbox (e.g. Split or Nice) has sea, lakes and rivers look like water in Godot and Blender.
 - Result: Split has its sea, harbour and riva; rivers and lakes use the rippled material; benchmark unchanged. Screenshots `docs/screenshots/m16-*`.
 
-## M17 - CC0 materials and compression
+## M17 - CC0 materials and compression - materials done 2026-12-05 (ADR 0019)
 
-- Curated CC0 set (ambientCG and similar): 8-12 materials at 1K plus 3-5 tree models, stored as KTX2, encoded once at build time; procedural textures stay as `--textures procedural` and fallback.
-- Opt-in `--compress meshopt|draco` per profile; LODs as sibling nodes with engine naming.
+- Done: seven ambientCG CC0 materials (asphalt, lanes, setts, sidewalk, gravel, concrete, roof tiles, slate) at 1K, JPEG embedded as is, `--textures cc0|procedural`.
+- Deferred with reasons in ADR 0019: KTX2 (JPEG instead), `--compress meshopt|draco`, LOD siblings, CC0 tree models.
 - Done when: close-ups clearly better than M14, bundled set under 10 MB, generation not slower.
+- Result: roofs and paving clearly better (side-by-side screenshot), set 5.8 MB, speed unchanged. Screenshots `docs/screenshots/m17-*`.
 
 ## M18 - Engine checks, quality debt, release 2.0
 

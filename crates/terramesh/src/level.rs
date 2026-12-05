@@ -40,6 +40,8 @@ pub struct Inputs<'a> {
     pub profile: Profile,
     /// Write trees and props once per model with `EXT_mesh_gpu_instancing`.
     pub instancing: bool,
+    /// Bundled CC0 photo textures instead of procedural ones where available.
+    pub cc0: bool,
 }
 
 /// Meshes of one tile.
@@ -53,6 +55,7 @@ pub struct Parts {
     pub instanced: BTreeMap<ChunkId, BTreeMap<vegetation::ModelKey, vegetation::Placements>>,
     pub collision: BTreeMap<ChunkId, Vec<Mesh>>,
     pub buildings: BTreeMap<ChunkId, Vec<(building::MatKey, Mesh)>>,
+    pub cc0: bool,
 }
 
 /// Triangle counts per chunk, for the manifest and the summary line.
@@ -80,6 +83,7 @@ impl Inputs<'_> {
         let mut p = Parts {
             ids: ids.to_vec(),
             terrain,
+            cc0: self.cc0,
             ..Parts::default()
         };
         tracing::debug!(ms = t0.elapsed().as_millis() as u64, "terrain");
@@ -142,7 +146,10 @@ pub fn write(
             .map(|pl| pl.translation.len() * 40)
             .sum::<usize>();
     glb.reserve(mesh_bytes + (4 << 20));
-    let mut mats = Materials::default();
+    let mut mats = Materials {
+        cc0: p.cc0,
+        ..Materials::default()
+    };
     let root = glb.add_node("terramesh_level", None, [0.0; 3], None);
     let mut out = Vec::new();
     // Instanced models: each mesh written once per file, shared by every chunk.

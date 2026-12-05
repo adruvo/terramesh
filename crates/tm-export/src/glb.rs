@@ -194,6 +194,16 @@ impl GlbBuilder {
         self.textures.len() - 1
     }
 
+    /// A JPEG image as a repeating texture (bytes stored as they are).
+    pub fn add_texture_jpeg(&mut self, name: &str, jpeg_bytes: &[u8]) -> usize {
+        let view = self.view(jpeg_bytes, None, None);
+        self.images
+            .push(json!({"name": name, "bufferView": view, "mimeType": "image/jpeg"}));
+        self.textures
+            .push(json!({"source": self.images.len() - 1, "sampler": 1}));
+        self.textures.len() - 1
+    }
+
     pub fn add_material(&mut self, m: &MaterialDesc) -> usize {
         let (metallic, roughness) = match m.metallic_roughness_texture {
             Some(_) => (1.0, 1.0),
