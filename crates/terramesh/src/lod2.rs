@@ -20,10 +20,6 @@ use tm_mapdata::MapData;
 use tm_mapdata::buildings::Lod2;
 
 const TTL: Duration = Duration::from_secs(180 * 24 * 3600);
-/// Netherlands and Bavaria, roughly; missing tiles are skipped.
-const NL: [f64; 4] = [3.2, 50.7, 7.3, 53.6];
-const BY: [f64; 4] = [8.9, 47.2, 13.9, 50.6];
-const CH: [f64; 4] = [5.9, 45.8, 10.5, 47.85];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -33,32 +29,26 @@ pub enum Source {
 }
 
 impl Source {
-    /// Sources whose box holds the area, the more specific first.
+    fn id(self) -> &'static str {
+        match self {
+            Source::Bag3d => "nl-3dbag",
+            Source::Bayern => "by-lod2",
+            Source::Swiss => "ch-swissbuildings3d",
+        }
+    }
+
+    /// Sources whose box holds the area, in registry order (NL, CH, BY: the
+    /// Swiss and Bavarian boxes overlap, the first that returns buildings wins).
     fn for_area(b: &Bbox) -> Vec<Source> {
-        let inside =
-            |a: [f64; 4]| b.min_lon >= a[0] && b.max_lon <= a[2] && b.min_lat >= a[1] && b.max_lat <= a[3];
-        [(NL, Source::Bag3d), (CH, Source::Swiss), (BY, Source::Bayern)]
-            .into_iter()
-            .filter(|(a, _)| inside(*a))
-            .map(|(_, s)| s)
+        let all = [Source::Bag3d, Source::Swiss, Source::Bayern];
+        tm_core::sources::for_area(tm_core::sources::Kind::Buildings, b)
+            .iter()
+            .filter_map(|r| all.into_iter().find(|s| s.id() == r.id))
             .collect()
     }
 
     pub fn credit(self) -> DataSource {
-        match self {
-            Source::Bag3d => DataSource::Other {
-                name: "LoD2 buildings".into(),
-                attribution: "© 3DBAG by tudelft3d and 3DGI (CC BY 4.0, https://docs.3dbag.nl/en/copyright)".into(),
-            },
-            Source::Bayern => DataSource::Other {
-                name: "LoD2 buildings".into(),
-                attribution: "Bayerische Vermessungsverwaltung - www.geodaten.bayern.de, 3D-Gebäudemodelle LoD2 (CC BY 4.0)".into(),
-            },
-            Source::Swiss => DataSource::Other {
-                name: "LoD2 buildings".into(),
-                attribution: "© swisstopo, swissBUILDINGS3D 3.0".into(),
-            },
-        }
+        tm_core::sources::get(self.id()).credit()
     }
 }
 

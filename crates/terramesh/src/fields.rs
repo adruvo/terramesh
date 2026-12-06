@@ -11,8 +11,6 @@ use tm_mapdata::fields::{Crop, Field};
 
 const TTL: Duration = Duration::from_secs(90 * 24 * 3600);
 const API: &str = "https://gis.lfrz.gv.at/api/geodata/i009501/ogc/features/v1";
-/// Austria's extent; areas outside get no request.
-const AUSTRIA: (f64, f64, f64, f64) = (9.5, 46.35, 17.2, 49.05);
 const PAGE: usize = 100;
 
 pub struct Applied {
@@ -21,17 +19,14 @@ pub struct Applied {
 }
 
 pub fn credit() -> DataSource {
-    DataSource::Other {
-        name: "Field parcels".into(),
-        attribution: "INVEKOS Schläge, Agrarmarkt Austria (AMA), CC BY 4.0 AT".into(),
-    }
+    tm_core::sources::get("at-invekos").credit()
 }
 
 /// Load the parcels over the map's area into `map.fields`. `None` when no
 /// source covers the area or the service fails (the level is still built).
 pub fn apply(map: &mut MapData, cache: &Cache, bbox: &Bbox, proj: &Projection) -> Option<Applied> {
-    let (x0, y0, x1, y1) = AUSTRIA;
-    if bbox.max_lon < x0 || bbox.min_lon > x1 || bbox.max_lat < y0 || bbox.min_lat > y1 {
+    // Areas outside the registry's box for the source get no request.
+    if !tm_core::sources::get("at-invekos").covers(bbox) {
         return None;
     }
     match austria(cache, bbox, proj) {

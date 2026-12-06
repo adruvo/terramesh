@@ -64,6 +64,21 @@ With `--progress` every line on stdout is one JSON object:
 Stages in order: `acquire`, `parse`, `mapdata`, `ground`, `chunks`, `export`. The process exits
 with 0 on success; errors go to stderr.
 
+## sources
+
+Lists the data sources from the registry (ADR 0028). Coverage per country: [coverage.md](coverage.md).
+
+```
+terramesh sources                                   # every source
+terramesh sources --bbox 17.100,48.138,17.118,48.150  # what this area uses, and why
+terramesh sources --bbox ... --check                # also ask each server whether it answers
+terramesh sources --markdown > docs/coverage.md     # regenerate the coverage page
+```
+
+Every place on Earth uses the global sources (OSM, terrain, land cover, canopy); regional
+sources replace estimates with surveyed data inside their area. A source that needs keys is
+shown as skipped when they are not set.
+
 ## Environment
 
 | Variable | Meaning |

@@ -10,6 +10,7 @@ pub mod geo;
 pub mod grid;
 pub mod projection;
 pub mod settings;
+pub mod sources;
 
 pub use chunk::{ChunkGrid, ChunkId};
 pub use credits::{Credits, DataSource};

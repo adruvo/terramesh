@@ -5,6 +5,16 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `terramesh sources`: which data sources an area uses and why, `--check` to test the servers,
+  `--markdown` for the generated [coverage page](docs/coverage.md) (ADR 0028).
+
+### Changed
+
+- One source registry (`tm_core::sources`) replaces the per-module area boxes and credit lines;
+  output is unchanged.
+
 ## [3.0.0] - 2026-12-06
 
 Levels measured against reality: fidelity report against lidar, LoD2, tree registers and

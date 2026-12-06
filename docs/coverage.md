@@ -1,0 +1,27 @@
+# Data coverage
+
+Generated from the source registry (`crates/tm-core/src/sources.rs`, ADR 0028) by
+`terramesh sources --markdown`; do not edit by hand. Every place on Earth gets the global
+sources; the regional ones replace estimates with surveyed data where they cover the area.
+`terramesh sources --bbox ...` shows what a given area uses.
+
+| Data | Source | Where | Licence |
+|---|---|---|---|
+| map | OpenStreetMap | World | ODbL 1.0 |
+| elevation | Copernicus GLO-30 DEM | World (fallback) | Copernicus DEM licence |
+| elevation | Mapterhorn terrain | World (national lidar where Mapterhorn has it) | per national source (CC BY, CC0, OGL ...) |
+| land cover | ESA WorldCover 2021 | World | CC BY 4.0 |
+| tree heights | Meta and WRI canopy height (CHMv2) | World | CC BY 4.0 |
+| leaf type | Copernicus HRL Dominant Leaf Type 2024 (needs CDSE_S3_ACCESS_KEY, CDSE_S3_SECRET_KEY) | Europe (EEA38 + UK) | Copernicus Land, free and open |
+| tree register | Vienna tree register | Vienna | CC BY 4.0 |
+| LoD2 buildings | Bavarian LoD2 buildings | Bavaria | CC BY 4.0 |
+| LoD2 buildings | 3DBAG | Netherlands | CC BY 4.0 |
+| LoD2 buildings | swissBUILDINGS3D 3.0 | Switzerland | swisstopo open geodata |
+| roof colours | Orthophoto Austria (basemap.at) | Austria | CC BY 4.0 |
+| roof colours | Orthophoto Czechia (ČÚZK) | Czech Republic | CC BY 4.0 |
+| roof colours | BD ORTHO (IGN) | France | Licence Ouverte 2.0 |
+| roof colours | Luchtfoto (PDOK, Beeldmateriaal Nederland) | Netherlands | CC BY 4.0 |
+| roof colours | Orthophoto Slovakia (ZBGIS) | Slovakia | CC BY 4.0 |
+| roof colours | PNOA máxima actualidad (IGN España) | Spain | CC BY 4.0 |
+| roof colours | SWISSIMAGE (swisstopo) | Switzerland | swisstopo open geodata |
+| field parcels | INVEKOS Schläge (AMA) | Austria | CC BY 4.0 AT |

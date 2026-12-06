@@ -45,6 +45,8 @@ enum Command {
     Generate(GenerateArgs),
     /// Read an area and write its map model as GeoJSON (for checking data).
     Inspect(InspectArgs),
+    /// List the data sources an area uses, or all of them (ADR 0028).
+    Sources(SourcesArgs),
     /// Inspect or clear the cache.
     Cache {
         #[command(subcommand)]
@@ -79,6 +81,19 @@ struct InspectArgs {
     /// Output GeoJSON file.
     #[arg(short, long)]
     out: PathBuf,
+}
+
+#[derive(clap::Args)]
+struct SourcesArgs {
+    /// Area as min_lon,min_lat,max_lon,max_lat; without it every source is listed.
+    #[arg(long, allow_hyphen_values = true)]
+    bbox: Option<Bbox>,
+    /// Also contact each listed source's server.
+    #[arg(long)]
+    check: bool,
+    /// Print the coverage page (docs/coverage.md) instead.
+    #[arg(long, conflicts_with_all = ["bbox", "check"])]
+    markdown: bool,
 }
 
 #[derive(clap::Args)]
@@ -235,6 +250,7 @@ fn main() -> Result<()> {
     match cli.command {
         Command::Generate(args) => generate(args, &cache),
         Command::Inspect(args) => inspect(args, &cache),
+        Command::Sources(args) => sources(&args),
         Command::Cache { action } => match action {
             CacheAction::Info => {
                 let u = cache.usage()?;
@@ -340,6 +356,48 @@ fn map_geojson(map: &tm_mapdata::MapData) -> serde_json::Value {
         }
     }
     gj
+}
+
+fn sources(args: &SourcesArgs) -> anyhow::Result<()> {
+    use tm_core::sources::{Match, SOURCES};
+    if args.markdown {
+        print!("{}", tm_core::sources::coverage_markdown());
+        return Ok(());
+    }
+    let mut list: Vec<_> = SOURCES.iter().collect();
+    list.sort_by_key(|s| s.kind);
+    for s in list {
+        let state = match &args.bbox {
+            None => "",
+            Some(b) if !s.covers(b) => continue,
+            Some(_) if !s.has_keys() => "skipped: needs keys",
+            Some(b)
+                if s.matching == Match::Centre
+                    && tm_core::sources::for_area(s.kind, b).first().map(|f| f.id) != Some(s.id) =>
+            {
+                "not used: an earlier source covers the centre"
+            }
+            Some(_) => "used",
+        };
+        let why = match s.matching {
+            Match::Global => "everywhere",
+            Match::Contains => "area inside its box",
+            Match::Centre => "area centre inside its box",
+            Match::Overlaps => "area overlaps its box",
+        };
+        let mut line = format!("{:<15} {:<20} {:<45} {}", s.kind.label(), s.id, s.name, s.region);
+        if !state.is_empty() {
+            line += &format!("  [{state}; {why}]");
+        }
+        if args.check {
+            line += &match tm_cache::reachable(s.host) {
+                Ok(code) => format!("  {} up (HTTP {code})", s.host),
+                Err(e) => format!("  {} DOWN ({e})", s.host),
+            };
+        }
+        println!("{line}");
+    }
+    Ok(())
 }
 
 fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {

@@ -32,10 +32,7 @@ pub struct Tree {
 }
 
 pub fn credit() -> DataSource {
-    DataSource::Other {
-        name: "Trees".into(),
-        attribution: "Meta and World Resources Institute (WRI) - 2026. Version 2 High Resolution Canopy Height Maps (CHMv2). Source imagery for CHM © 2016 Vantor. CC BY 4.0".into(),
-    }
+    tm_core::sources::get("chmv2").credit()
 }
 
 fn quadkey(x: u32, y: u32) -> String {

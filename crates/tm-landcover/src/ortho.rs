@@ -26,11 +26,6 @@ enum Url {
 /// One orthophoto source.
 pub struct Source {
     pub id: &'static str,
-    pub name: &'static str,
-    pub attribution: &'static str,
-    /// Area served, lon/lat (min_lon, min_lat, max_lon, max_lat); a rough box,
-    /// tiles outside the real coverage come back empty and are ignored.
-    area: [f64; 4],
     url: Url,
 }
 
@@ -39,9 +34,6 @@ pub struct Source {
 pub const SOURCES: &[Source] = &[
     Source {
         id: "sk-zbgis",
-        name: "Orthophoto Slovakia (ZBGIS)",
-        attribution: "© GKÚ Bratislava, ÚGKK SR, CC BY 4.0",
-        area: [16.83, 47.73, 22.57, 49.61],
         url: Url::Wms(
             "https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get",
             "1",
@@ -49,52 +41,34 @@ pub const SOURCES: &[Source] = &[
     },
     Source {
         id: "cz-cuzk",
-        name: "Orthophoto Czechia (ČÚZK)",
-        attribution: "© ČÚZK, CC BY 4.0",
-        area: [12.09, 48.55, 18.86, 51.06],
         url: Url::Xyz("https://ags.cuzk.gov.cz/arcgis1/rest/services/ORTOFOTO_WM/MapServer/tile/{z}/{y}/{x}"),
     },
     Source {
         id: "at-basemap",
-        name: "Orthophoto Austria (basemap.at)",
-        attribution: "Datenquelle: basemap.at, CC BY 4.0",
-        area: [9.53, 46.37, 17.16, 49.02],
         url: Url::Xyz(
             "https://mapsneu.wien.gv.at/basemap/bmaporthofoto30cm/normal/google3857/{z}/{y}/{x}.jpeg",
         ),
     },
     Source {
         id: "ch-swissimage",
-        name: "SWISSIMAGE (swisstopo)",
-        attribution: "© swisstopo",
-        area: [5.95, 45.82, 10.49, 47.81],
         url: Url::Xyz(
             "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg",
         ),
     },
     Source {
         id: "nl-pdok",
-        name: "Luchtfoto (PDOK, Beeldmateriaal Nederland)",
-        attribution: "© Beeldmateriaal Nederland, CC BY 4.0",
-        area: [3.2, 50.75, 7.22, 53.7],
         url: Url::Xyz(
             "https://service.pdok.nl/hwh/luchtfotorgb/wmts/v1_0/Actueel_orthoHR/EPSG:3857/{z}/{x}/{y}.jpeg",
         ),
     },
     Source {
         id: "fr-ign",
-        name: "BD ORTHO (IGN)",
-        attribution: "© IGN, BD ORTHO, Licence Ouverte 2.0",
-        area: [-5.2, 41.3, 9.6, 51.1],
         url: Url::Xyz(
             "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg",
         ),
     },
     Source {
         id: "es-pnoa",
-        name: "PNOA máxima actualidad (IGN España)",
-        attribution: "CC BY 4.0 scne.es",
-        area: [-9.4, 35.9, 4.4, 43.8],
         url: Url::Xyz(
             "https://www.ign.es/wmts/pnoa-ma?service=WMTS&request=GetTile&version=1.0.0&layer=OI.OrthoimageCoverage&style=default&tilematrixset=GoogleMapsCompatible&tilematrix={z}&tilerow={y}&tilecol={x}&format=image/jpeg",
         ),
@@ -102,22 +76,15 @@ pub const SOURCES: &[Source] = &[
 ];
 
 impl Source {
-    /// The source covering the centre of `bbox`, if any.
+    /// The source the registry picks for `bbox` (the one covering its centre).
     pub fn for_area(bbox: &Bbox) -> Option<&'static Source> {
-        let (lon, lat) = (
-            (bbox.min_lon + bbox.max_lon) / 2.0,
-            (bbox.min_lat + bbox.max_lat) / 2.0,
-        );
-        SOURCES
-            .iter()
-            .find(|s| lon >= s.area[0] && lon <= s.area[2] && lat >= s.area[1] && lat <= s.area[3])
+        let r = tm_core::sources::for_area(tm_core::sources::Kind::RoofColour, bbox);
+        let first = r.first()?;
+        SOURCES.iter().find(|s| s.id == first.id)
     }
 
     pub fn credit(&self) -> DataSource {
-        DataSource::Other {
-            name: self.name.into(),
-            attribution: self.attribution.into(),
-        }
+        tm_core::sources::get(self.id).credit()
     }
 
     fn url(&self, x: u32, y: u32) -> String {

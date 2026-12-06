@@ -29,10 +29,7 @@ pub enum Leaf {
 }
 
 pub fn credit() -> DataSource {
-    DataSource::Other {
-        name: "Leaf type".into(),
-        attribution: "Copernicus Land Monitoring Service, High Resolution Layer Dominant Leaf Type 2024 (European Union, EEA)".into(),
-    }
+    tm_core::sources::get("hrl-dlt").credit()
 }
 
 /// ETRS89-LAEA (EPSG:3035) forward on GRS80, EPSG guidance note 7-2.

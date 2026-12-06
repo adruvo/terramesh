@@ -24,35 +24,14 @@ pub struct RegisterTree {
     pub crown: Option<(f32, f32)>,
 }
 
-struct Register {
-    id: &'static str,
-    /// Coverage: min lon, min lat, max lon, max lat.
-    area: [f64; 4],
-    name: &'static str,
-    attribution: &'static str,
-}
-
-const REGISTERS: &[Register] = &[Register {
-    id: "wien",
-    area: [16.18, 48.11, 16.58, 48.33],
-    name: "Vienna tree register",
-    attribution: "Stadt Wien - data.wien.gv.at, Baumkataster (CC BY 4.0)",
-}];
-
-fn overlaps(a: [f64; 4], b: &Bbox) -> bool {
-    a[0] < b.max_lon && a[2] > b.min_lon && a[1] < b.max_lat && a[3] > b.min_lat
+/// Registers covering `bbox`, from the source registry (ADR 0028).
+fn registers(bbox: &Bbox) -> Vec<&'static tm_core::sources::Source> {
+    tm_core::sources::for_area(tm_core::sources::Kind::Trees, bbox)
 }
 
 /// Credits of the registers covering `bbox`.
 pub fn credits(bbox: &Bbox) -> Vec<DataSource> {
-    REGISTERS
-        .iter()
-        .filter(|r| overlaps(r.area, bbox))
-        .map(|r| DataSource::Other {
-            name: r.name.into(),
-            attribution: r.attribution.into(),
-        })
-        .collect()
+    registers(bbox).into_iter().map(|r| r.credit()).collect()
 }
 
 /// "11-15 m" -> (11, 15); "> 35 m" -> (35, 40); "0-3 m" -> (0, 3); unknown -> None.
@@ -99,9 +78,9 @@ fn parse_wien(json: &[u8]) -> Result<Vec<RegisterTree>> {
 /// Surveyed trees inside `bbox` from every register that covers it.
 pub fn trees(cache: &Cache, bbox: &Bbox) -> Result<Vec<RegisterTree>> {
     let mut out = Vec::new();
-    for r in REGISTERS.iter().filter(|r| overlaps(r.area, bbox)) {
+    for r in registers(bbox) {
         let url = match r.id {
-            "wien" => format!(
+            "wien-trees" => format!(
                 "https://data.wien.gv.at/daten/geo?service=WFS&request=GetFeature&version=1.1.0&typeName=ogdwien:BAUMKATOGD&srsName=EPSG:4326&outputFormat=json&bbox={:.6},{:.6},{:.6},{:.6},urn:ogc:def:crs:EPSG::4326",
                 bbox.min_lat, bbox.min_lon, bbox.max_lat, bbox.max_lon
             ),
@@ -109,7 +88,11 @@ pub fn trees(cache: &Cache, bbox: &Bbox) -> Result<Vec<RegisterTree>> {
         };
         let key = format!(
             "registry/{}/{:.5}_{:.5}_{:.5}_{:.5}.json",
-            r.id, bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat
+            r.id.trim_end_matches("-trees"),
+            bbox.min_lon,
+            bbox.min_lat,
+            bbox.max_lon,
+            bbox.max_lat
         );
         let path = cache.fetch(&url, &key, TTL)?;
         let bytes =

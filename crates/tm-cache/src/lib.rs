@@ -47,6 +47,22 @@ pub fn key(parts: &[&[u8]]) -> String {
 }
 
 /// User agent for every request; deliberately generic.
+/// Whether `https://<host>/` answers at all within 10 s (any HTTP status counts:
+/// the service is up). For `terramesh sources --check`.
+pub fn reachable(host: &str) -> std::result::Result<u16, String> {
+    let r = ureq::head(&format!("https://{host}/"))
+        .header("User-Agent", user_agent())
+        .config()
+        .timeout_global(Some(std::time::Duration::from_secs(10)))
+        .http_status_as_error(false)
+        .build()
+        .call();
+    match r {
+        Ok(resp) => Ok(resp.status().as_u16()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 pub fn user_agent() -> String {
     format!(
         "terramesh/{} (+https://github.com/adruvo/terramesh)",

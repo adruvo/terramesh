@@ -57,6 +57,10 @@ jobs:
           cargo build --release -p terramesh
           bash tools/determinism/check.sh target/release/terramesh old-town
           bash tools/determinism/check.sh target/release/terramesh hilly-town
+      - name: Coverage page matches the source registry
+        if: runner.os == 'Linux'
+        shell: bash
+        run: target/release/terramesh sources --markdown | diff - docs/coverage.md
       - name: Intel build check
         if: matrix.os == 'macos-latest'
         run: cargo build --workspace --target x86_64-apple-darwin

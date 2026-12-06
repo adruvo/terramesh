@@ -24,7 +24,7 @@ by area, and the measured gaps that remain (ground colour, water, hedgerows).
 - Every milestone measures before and after with `tools/fidelity` and records the numbers.
 - Never invent objects: a source missing means the OSM result, not generated detail.
 
-## M27 - Source registry and coverage report
+## M27 - Source registry and coverage report (done 2026-12-06)
 
 - One registry of all surveyed sources (country or region box, kind, licence, credit, URL,
   cache TTL) replacing the per-module `for_area` lists; `terramesh sources --bbox ...` prints
