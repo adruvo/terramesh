@@ -17,6 +17,7 @@ pub enum Kind {
     Buildings,
     RoofColour,
     Fields,
+    SurfaceModel,
 }
 
 impl Kind {
@@ -31,6 +32,7 @@ impl Kind {
             Kind::Buildings => "LoD2 buildings",
             Kind::RoofColour => "roof colours",
             Kind::Fields => "field parcels",
+            Kind::SurfaceModel => "building heights",
         }
     }
 }
@@ -287,6 +289,18 @@ pub const SOURCES: &[Source] = &[
         needs: "",
     },
     Source {
+        id: "nrw-dom1",
+        kind: Kind::SurfaceModel,
+        region: "North Rhine-Westphalia",
+        area: [5.86, 50.32, 9.46, 52.53],
+        matching: Match::Overlaps,
+        name: "DOM1 surface model NRW (lidar, 1 m)",
+        licence: "dl-de/zero-2.0",
+        attribution: "Geobasis NRW, Digitales Oberflächenmodell 1 m (dl-de/zero-2.0)",
+        host: "www.opengeodata.nrw.de",
+        needs: "",
+    },
+    Source {
         id: "ftw",
         kind: Kind::Fields,
         region: "World (predicted boundaries, no crops)",
@@ -348,6 +362,7 @@ impl Source {
                     Kind::LeafType => "Leaf type",
                     Kind::Fields if self.id == "ftw" => "Field boundaries",
                     Kind::Fields => "Field parcels",
+                    Kind::SurfaceModel => "Building heights",
                     _ => self.name,
                 }
                 .into(),

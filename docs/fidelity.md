@@ -150,3 +150,16 @@ no field borders.
 ![Ames, Iowa, Godot](screenshots/m27b-iowa-godot.png)
 ![Kolín, Czech Republic, Godot](screenshots/m27b-kolin-godot.png)
 ![Kolín, Czech Republic, Blender](screenshots/m27b-kolin-blender.png)
+
+## M28: building heights from downloaded surface models (2026-12-06, ADR 0030)
+
+Cologne old town against NRW LoD2 (independent of the DOM raster), 2496 buildings
+(`tools/fidelity/heights_citygml.py`):
+
+| Heights from | Bias | Mean abs error | Within 2 m |
+|---|---|---|---|
+| OSM tags and defaults | -1.93 m | 4.83 m | 30.1 % |
+| DOM1 NRW, downloaded per area | 0.09 m | 1.75 m | 79.0 % (measured masses: 84.0 %) |
+
+![Cologne with measured heights, Blender](screenshots/m28-koeln-blender.png)
+![Cologne with measured heights, Godot](screenshots/m28-koeln-godot.png)

@@ -401,8 +401,76 @@ pub fn read_surface(path: &Path, window: &Bbox, epsg: Option<u32>) -> Result<Opt
     }))
 }
 
+/// One surface from windows of adjacent tiles on the same grid (same CRS and
+/// pixel size, edges on whole pixels); gaps stay NaN. `None` for no parts.
+pub fn mosaic(parts: Vec<Surface>) -> Option<Surface> {
+    let first = parts.first()?;
+    let (crs, sx, sy) = (first.crs, first.sx, first.sy);
+    let parts: Vec<Surface> = parts
+        .into_iter()
+        .filter(|p| p.crs == crs && (p.sx - sx).abs() < 1e-9 && (p.sy - sy).abs() < 1e-9)
+        .collect();
+    let x0 = parts.iter().map(|p| p.x0).fold(f64::MAX, f64::min);
+    let y0 = parts.iter().map(|p| p.y0).fold(f64::MIN, f64::max);
+    let x1 = parts
+        .iter()
+        .map(|p| p.x0 + p.w as f64 * sx)
+        .fold(f64::MIN, f64::max);
+    let y1 = parts
+        .iter()
+        .map(|p| p.y0 - p.h as f64 * sy)
+        .fold(f64::MAX, f64::min);
+    let (w, h) = (
+        ((x1 - x0) / sx).round() as usize,
+        ((y0 - y1) / sy).round() as usize,
+    );
+    let mut data = vec![f32::NAN; w * h];
+    for p in &parts {
+        let c0 = ((p.x0 - x0) / sx).round() as usize;
+        let r0 = ((y0 - p.y0) / sy).round() as usize;
+        for r in 0..p.h.min(h.saturating_sub(r0)) {
+            let n = p.w.min(w.saturating_sub(c0));
+            let dst = &mut data[(r0 + r) * w + c0..][..n];
+            for (d, s) in dst.iter_mut().zip(&p.data[r * p.w..][..n]) {
+                if s.is_finite() {
+                    *d = *s;
+                }
+            }
+        }
+    }
+    Some(Surface {
+        crs,
+        x0,
+        y0,
+        sx,
+        sy,
+        w,
+        h,
+        data,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mosaic_places_tiles() {
+        let tile = |x0: f64, v: f32| Surface {
+            crs: Crs::Geographic,
+            x0,
+            y0: 10.0,
+            sx: 1.0,
+            sy: 1.0,
+            w: 2,
+            h: 2,
+            data: vec![v; 4],
+        };
+        let m = mosaic(vec![tile(0.0, 1.0), tile(3.0, 2.0)]).unwrap();
+        assert_eq!((m.w, m.h), (5, 2));
+        assert_eq!(m.data[0], 1.0);
+        assert!(m.data[2].is_nan());
+        assert_eq!(m.data[4], 2.0);
+    }
+
     use super::*;
 
     // Reference values from PROJ (pyproj 3.6, EPSG:4326 -> target, always_xy).

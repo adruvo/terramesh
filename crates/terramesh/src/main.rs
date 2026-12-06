@@ -1,6 +1,7 @@
 //! Terramesh command line.
 
 mod colours;
+mod dsm;
 mod fields;
 mod ftw;
 mod lod2;
@@ -183,6 +184,12 @@ struct GenerateArgs {
     /// only. Off with --dem.
     #[arg(long, value_enum, default_value_t = BuildingSource::Surveyed)]
     fields: BuildingSource,
+    /// Building heights: surveyed = measured from an open national lidar surface
+    /// model downloaded for the area where one covers it (ADR 0030, see
+    /// `terramesh sources`), osm = tags and style defaults. A `--surface-model`
+    /// file wins. Off with --dem.
+    #[arg(long, value_enum, default_value_t = BuildingSource::Surveyed)]
+    heights: BuildingSource,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -829,6 +836,14 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                                 });
                             }
                             None => tracing::warn!("surface model does not cover the area"),
+                        }
+                    } else if args.heights == BuildingSource::Surveyed && args.dem.is_empty() {
+                        let window = bbox.buffered(settings.buffer_m);
+                        let t_d = std::time::Instant::now();
+                        let mm = map.as_mut().expect("map built");
+                        if let Some(a) = dsm::apply(mm, cache, &bbox, &window, &loaded.heightfield, &projection) {
+                            tracing::info!(source = a.source, tiles = a.tiles, masses = a.masses, offset_m = a.offset_m, ms = t_d.elapsed().as_millis() as u64, "measured building heights");
+                            credits.add(dsm::credit(a.source));
                         }
                     }
                     if args.buildings == BuildingSource::Surveyed && args.dem.is_empty() {

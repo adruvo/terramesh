@@ -25,6 +25,7 @@ fills `asset.copyright` in each GLB with the sources actually used. Ship that te
 | LoD2 buildings (ADR 0024): 3DBAG (NL), Bavarian LoD2 (DE-BY) | CC BY 4.0 | "© 3DBAG by tudelft3d and 3DGI", "Bayerische Vermessungsverwaltung - www.geodaten.bayern.de" |
 | LoD2 buildings: swissBUILDINGS3D 3.0 (CH) | swisstopo open geodata | "© swisstopo" |
 | Field parcels and crops (ADR 0026): INVEKOS Schläge (AT) | CC BY 4.0 AT | "INVEKOS Schläge, Agrarmarkt Austria (AMA), CC BY 4.0 AT" |
+| Surface models for building heights (ADR 0030): DOM1 North Rhine-Westphalia | dl-de/zero-2.0 | "Geobasis NRW, Digitales Oberflächenmodell 1 m (dl-de/zero-2.0)" (no attribution required, given anyway) |
 | Field boundaries worldwide (ADR 0029): Fields of The World global predictions, 2nd edition | CC BY 4.0 | "Fields of The World (fieldsofthe.world), global field boundary predictions, 2nd edition, CC BY 4.0" |
 | User surface model (`--surface-model`, ADR 0021) | the file's own licence (Slovak DMP: CC BY 4.0, © ÚGKK SR) | named in `CREDITS.txt` by file name; the user adds the publisher's line |
 | Copernicus DEM GLO-30 | Copernicus DEM licence (free, attribution) | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA |

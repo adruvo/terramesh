@@ -36,6 +36,7 @@ terramesh generate --bbox 17.100,48.138,17.118,48.150 --out out/old-town
 | `--landcover true\|false` | true | Ground under areas OSM does not map from ESA WorldCover 10 m. Off with `--dem` |
 | `--colours ortho\|defaults` | ortho | Roof colours measured from an open national orthophoto (SK, CZ, AT, CH, NL, FR, ES); only the colours are kept ([ADR 0022](adr/0022-roof-colours-from-orthophotos.md)). Off with `--dem` |
 | `--buildings surveyed\|osm` | surveyed | Real walls and roofs from open LoD2 data where it covers the area (NL 3DBAG, Bavaria, Switzerland; [ADR 0024](adr/0024-surveyed-lod2-buildings.md)); `osm` = extruded OSM footprints. Off with `--dem` |
+| `--heights surveyed\|osm` | surveyed | Building heights measured from an open national lidar surface model downloaded for the area where one covers it (North Rhine-Westphalia so far; [ADR 0030](adr/0030-downloaded-surface-models.md)); `osm` = tags and style defaults. `--surface-model` wins. Off with `--dem` |
 | `--fields surveyed\|osm` | surveyed | Real field parcels and crop colours from open registers where they cover the area (Austria INVEKOS; [ADR 0026](adr/0026-surveyed-fields.md)), elsewhere predicted field boundaries without crops (Fields of The World, worldwide; [ADR 0029](adr/0029-global-sources.md)); `osm` = OSM landuse only. Off with `--dem` |
 | `--textures cc0\|procedural` | cc0 | Bundled CC0 photo materials for roads, paving, gravel, concrete and roofs, or generated textures only (ADR 0019) |
 | `--seed N` | 0 | Seed for random choices (output is deterministic for a given seed) |
