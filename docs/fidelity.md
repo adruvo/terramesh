@@ -30,3 +30,25 @@ Finding: even tagged buildings come out about 3.5 m too low (median generated to
 lidar 90th percentile 18.2 m; flat roofs -4.1 m, hipped -4.5 m, gabled -2.8 m). Old-town storeys
 are taller than the style's level height and the roofs are higher than the default pitch.
 Target for M20: halve the mean absolute error.
+
+## Trees vs the Vienna tree register (baseline 2026-12-06)
+
+Reference: Vienna Baumkataster (data.wien.gv.at, CC BY 4.0), WFS `ogdwien:BAUMKATOGD`; area
+16.350,48.205,16.365,48.215 (Rathauspark, Ring), live data, `terramesh generate --debug`.
+`tools/fidelity/trees.py`: register trees matched one to one with the nearest generated tree
+within 3 m; height against the middle of the register's height class.
+
+| | Value |
+|---|---|
+| Register trees in the area | 1856 |
+| Generated trees | 8916 (1781 tagged, 2145 mapped, 4990 measured) |
+| Register trees found within 3 m | 83.9 % (mean distance 0.43 m) |
+| Matched by source | 1129 tagged, 275 mapped, 154 measured |
+| Height bias / mean abs error | +0.73 m / 4.20 m |
+| Height inside the register class | 36.8 % |
+
+No measured tree stands within 3 m of a mapped one, so there are no doubles; the measured trees
+the register lacks are private and park trees outside its scope. Fixed while measuring: a tagged
+tree height scaled the model by height / 12 m instead of the model's own height, so tagged trees
+came out 10-40 % too low (in class 33.8 % -> 36.8 %). The remaining error is between OSM `height`
+and the register; M23 (register adapter, crown width) targets it.

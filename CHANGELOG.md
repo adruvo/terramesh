@@ -5,6 +5,13 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Provenance of building heights and trees in `manifest.json`; fidelity tools for building heights
+  (lidar) and trees (city register), `docs/fidelity.md`.
+
+### Fixed
+- Trees with a tagged `height` were 10-40 % too low.
+
 ## [2.0.0] - 2026-12-06
 
 Levels that match the real place: measured trees, 1 m terrain, sea, real roof materials,

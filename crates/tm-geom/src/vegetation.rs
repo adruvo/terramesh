@@ -38,6 +38,13 @@ pub enum Kind {
     Bollard,
 }
 
+impl Instance {
+    /// Height of the placed model, metres (top of the crown for trees).
+    pub fn height(&self) -> f64 {
+        model_height(self.kind, self.variant) * self.scale
+    }
+}
+
 impl Kind {
     /// Trees and bushes (not street furniture).
     pub fn is_tree(self) -> bool {
@@ -336,7 +343,8 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
         }
         let h = hash3(pt.osm_id, 0, 2);
         let scale = match (kind, pt.height) {
-            (Kind::Broadleaf | Kind::Conifer, Some(t)) => (t / 12.0).clamp(0.3, 3.0),
+            // Tagged height is the real top of the crown: scale the model to it.
+            (Kind::Broadleaf | Kind::Conifer, Some(t)) => (t / model_height(kind, variant)).clamp(0.25, 4.0),
             (Kind::Broadleaf | Kind::Conifer, None) => 0.75 + 0.3 * unit(h, 0),
             _ => 1.0,
         };

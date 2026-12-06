@@ -118,7 +118,7 @@ struct GenerateArgs {
     /// Print per-stage timings and peak memory.
     #[arg(long)]
     benchmark: bool,
-    /// Also write debug data (junction positions) into <out>/debug/.
+    /// Also write debug data (junction positions, trees for tools/fidelity) into <out>/debug/.
     #[arg(long)]
     debug: bool,
     /// Write timings as JSON to this file (for CI comparison).
@@ -953,6 +953,17 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             .map(|n| serde_json::json!({"x": n.pos.x, "y": n.pos.y, "degree": n.degree}))
                             .collect();
                         std::fs::write(dir.join("junctions.json"), serde_json::to_vec(&js)?)?;
+                        // Trees with position, height and source, for tools/fidelity.
+                        let trees: Vec<_> = instances
+                            .iter()
+                            .filter(|i| i.kind.is_tree())
+                            .map(|i| {
+                                let ll = projection.inverse(tm_core::Local::new(i.x, i.y));
+                                serde_json::json!({"lon": ll.lon, "lat": ll.lat, "x": i.x, "y": i.y,
+                                    "height": (i.height() * 10.0).round() / 10.0, "kind": i.kind, "source": i.source})
+                            })
+                            .collect();
+                        std::fs::write(dir.join("trees.json"), serde_json::to_vec(&trees)?)?;
                     }
                 }
             }
