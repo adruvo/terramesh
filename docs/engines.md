@@ -32,7 +32,10 @@ is marked optional: an importer without it shows a single copy per node, so
 | Unity (glTFast 6.x) | yes | on |
 | Unreal 5 | no evidence | off |
 
-`instances.json` lists the same instances for engines that place their own models.
+`instances.json` lists the same instances for engines that place their own models: per kind
+`[x, y, z, yaw, scale, crown]` in glTF axes; `crown` is an extra horizontal scale (x and z) so the
+crown is as wide as measured (1 = the model's own proportions). In glTF the instances carry the
+same non-uniform scale.
 
 ## Large areas (tiles)
 

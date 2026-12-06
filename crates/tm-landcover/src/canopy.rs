@@ -27,6 +27,8 @@ pub struct Tree {
     pub lon: f64,
     pub lat: f64,
     pub height: f32,
+    /// Crown diameter in metres from crown segmentation (0 = not measured).
+    pub crown: f32,
 }
 
 pub fn credit() -> DataSource {
@@ -177,6 +179,7 @@ pub fn trees(cache: &Cache, window: &Bbox) -> Result<Vec<Tree>> {
                     lon,
                     lat,
                     height: f32::from(raw[y * w + x]).max(v),
+                    crown: 0.0,
                 })
             })
         })
@@ -186,13 +189,84 @@ pub fn trees(cache: &Cache, window: &Bbox) -> Result<Vec<Tree>> {
         n = found.len(),
         "canopy maxima"
     );
-    let all = fill_closed_canopy(found, x0, y0, w, h, &s, m_px);
+    let mut all = fill_closed_canopy(found, x0, y0, w, h, &s, m_px);
     tracing::debug!(
         ms = t0.elapsed().as_millis() as u64,
         n = all.len(),
         "canopy filled"
     );
+    crowns(&mut all, x0, y0, w, h, &s, m_px);
+    tracing::debug!(ms = t0.elapsed().as_millis() as u64, "crowns segmented");
     Ok(all)
+}
+
+/// Crown diameter of every tree by seeded region growing on the smoothed
+/// canopy model (after Dalponte and Coomes 2016, simplified): pixels are taken
+/// from the highest down (bucket queue, 0.25 m steps); a pixel joins the crown
+/// of an already labelled 4-neighbour when it is at least 45 % of that crown's
+/// top and within its maximum radius (0.6 x height, at most 12 m). Diameter =
+/// 2 sqrt(area / pi), clamped to 0.25-1.0 x height.
+fn crowns(trees: &mut [Tree], x0: i64, y0: i64, w: usize, h: usize, s: &[f32], m_px: f64) {
+    const NONE: u32 = u32::MAX;
+    let mut label = vec![NONE; w * h];
+    let mut seed = Vec::with_capacity(trees.len());
+    let mut buckets: Vec<Vec<u32>> = vec![Vec::new(); 1024];
+    let bucket = |v: f32| ((v * 4.0) as usize).min(1023);
+    for (i, t) in trees.iter().enumerate() {
+        let (gx, gy) = global_px(t.lon, t.lat);
+        let (x, y) = (gx.floor() as i64 - x0, gy.floor() as i64 - y0);
+        if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+            seed.push((x, y));
+            continue;
+        }
+        let k = y as usize * w + x as usize;
+        if label[k] == NONE {
+            label[k] = i as u32;
+            buckets[bucket(s[k])].push(k as u32);
+        }
+        seed.push((x, y));
+    }
+    let max_r2: Vec<f64> = trees
+        .iter()
+        .map(|t| {
+            let r = (0.6 * f64::from(t.height)).min(12.0) / m_px;
+            r * r
+        })
+        .collect();
+    let mut area = vec![0u32; trees.len()];
+    for b in (0..buckets.len()).rev() {
+        while let Some(k) = buckets[b].pop() {
+            let k = k as usize;
+            let l = label[k] as usize;
+            area[l] += 1;
+            let (x, y) = ((k % w) as i64, (k / w) as i64);
+            for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx < 0 || ny < 0 || nx >= w as i64 || ny >= h as i64 {
+                    continue;
+                }
+                let n = ny as usize * w + nx as usize;
+                if label[n] != NONE || s[n] < 0.45 * trees[l].height || s[n] < 1.5 {
+                    continue;
+                }
+                let (sx, sy) = seed[l];
+                let d2 = ((nx - sx) * (nx - sx) + (ny - sy) * (ny - sy)) as f64;
+                if d2 > max_r2[l] {
+                    continue;
+                }
+                label[n] = l as u32;
+                // Never above the current level: keeps the queue monotonic.
+                buckets[bucket(s[n]).min(b)].push(n as u32);
+            }
+        }
+    }
+    for (t, a) in trees.iter_mut().zip(area) {
+        if a > 0 {
+            let d = 2.0 * ((f64::from(a) * m_px * m_px) / std::f64::consts::PI).sqrt();
+            let hgt = f64::from(t.height);
+            t.crown = d.clamp(0.25 * hgt, hgt) as f32;
+        }
+    }
 }
 
 /// Closed stands blur into one surface at this resolution, so maxima alone
@@ -262,7 +336,12 @@ fn fill_closed_canopy(
             }
             occupied[cy * cw + cx].push((fx, fy));
             let (lon, lat) = px_lonlat(x0 as f64 + fx, y0 as f64 + fy);
-            added.push(Tree { lon, lat, height: v });
+            added.push(Tree {
+                lon,
+                lat,
+                height: v,
+                crown: 0.0,
+            });
         }
     }
     trees.extend(added);

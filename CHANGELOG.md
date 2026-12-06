@@ -10,6 +10,8 @@ follow [Semantic Versioning](https://semver.org/).
   (lidar), trees (city register) and roof colours (orthophoto), `docs/fidelity.md` (ADR 0020).
 - `--surface-model`: measured building heights from a local lidar surface model (UTM, ETRS89-TM,
   S-JTSK Krovak), ADR 0021.
+- Tree crowns as wide as measured (crown segmentation of the canopy model); mapped trees take
+  the measured crown and, when untagged, the measured height; `instances.json` adds `crown`.
 - Roof colours measured from open orthophotos (SK, CZ, AT, CH, NL, FR, ES), `--colours`, ADR 0022.
 
 ### Changed

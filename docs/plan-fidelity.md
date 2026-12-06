@@ -43,12 +43,13 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - Result: delta E median Vienna 27.2 -> 1.2, Brno 33.1 -> 1.0, Bratislava 37.2 -> 1.4; cached runs +40-70 ms, first run 2-6 s of downloads per km2.
 - Moved to M25: ground tint per texel, pitches, parking and road surface, WorldCover Sentinel-2 fallback, tile gain correction. Open: German state sources (Bayern, NRW URLs to fix). Screenshots `docs/screenshots/m22-*`.
 
-## M23 - Trees as they are
+## M23 - Trees as they are - in progress
 
 - Crown width per tree by region growing on the canopy model; crown height and shape from it.
 - Leaf type and genus everywhere: ForestPaths genus map (anonymous, CC BY 4.0) and, if the owner creates a free Copernicus Data Space account, HRL Dominant Leaf Type 2024.
 - City tree registers (Vienna, Berlin, Paris, Barcelona, NYC; Bratislava after its licence is checked): exact position, species, height and crown; they replace detected trees nearby.
 - Tree models per genus (spruce, pine, larch, beech, oak, lime, birch, poplar) instead of three silhouettes.
+- Done 2026-12-06: crown width per tree by seeded region growing on the canopy model (+50 ms); mapped trees take the crown width, and the height when untagged, of the detected crown they stand in. Vienna: crown bias +1.02 -> -0.01 m, crown MAE 3.62 -> 3.56 m (register classes are 3 m wide); tagged heights stay first (letting the canopy model win was worse: height MAE 4.15 -> 4.6 m).
 - Done when: tree position and height error vs the Vienna register measured and improved against M19; crown widths vary with the data.
 
 ## M24 - Streets as mapped (M15 leftovers)

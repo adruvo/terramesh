@@ -39,6 +39,7 @@ def main(reg_path, trees_path, out=None):
     g = np.array([xy(t["lon"], t["lat"]) for t in gen])
     gh = np.array([t["height"] for t in gen])
     gsrc = [t["source"] for t in gen]
+    gc = np.array([t.get("crown", 0.0) for t in gen])
     lo, hi = g.min(axis=0), g.max(axis=0)
     r = []
     for f in reg:
@@ -65,12 +66,17 @@ def main(reg_path, trees_path, out=None):
         if i not in used_g and j not in used_r:
             used_g.add(i); used_r.add(j); match.append((j, i, d))
     err, inside, by_src = [], [], {}
+    cerr, cin = [], []
     for j, i, d in match:
         by_src[gsrc[i]] = by_src.get(gsrc[i], 0) + 1
         c = r[j][2]
         if c:
             err.append(gh[i] - (c[0] + c[1]) / 2)
             inside.append(c[0] - 0.5 <= gh[i] <= c[1] + 0.5)
+        cc = r[j][3]
+        if cc and gc[i] > 0:
+            cerr.append(gc[i] - (cc[0] + cc[1]) / 2)
+            cin.append(cc[0] - 0.5 <= gc[i] <= cc[1] + 0.5)
     err = np.array(err)
     res = {
         "reference": "Vienna Baumkataster (CC BY 4.0)",
@@ -82,6 +88,9 @@ def main(reg_path, trees_path, out=None):
         "height_bias_m": round(float(err.mean()), 2) if err.size else None,
         "height_mae_m": round(float(np.abs(err).mean()), 2) if err.size else None,
         "height_in_class": round(float(np.mean(inside)), 3) if inside else None,
+        "crown_bias_m": round(float(np.mean(cerr)), 2) if cerr else None,
+        "crown_mae_m": round(float(np.mean(np.abs(cerr))), 2) if cerr else None,
+        "crown_in_class": round(float(np.mean(cin)), 3) if cin else None,
     }
     print(json.dumps(res, indent=1))
     if out:

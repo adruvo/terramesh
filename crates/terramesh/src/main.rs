@@ -863,7 +863,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     if settings.vegetation {
                         // Measured trees (canopy height model), unless the input is a local
                         // file set (fixtures, offline use) or the data cannot be reached.
-                        let canopy: Vec<(Local, f32)> = if args.canopy && args.dem.is_empty() {
+                        let canopy: Vec<(Local, f32, f32)> = if args.canopy && args.dem.is_empty() {
                             match tm_landcover::canopy::trees(cache, &bbox.buffered(settings.buffer_m)) {
                                 Ok(t) => {
                                     if !t.is_empty() {
@@ -871,7 +871,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                                     }
                                     t.iter()
                                         .map(|t| {
-                                            (projection.forward(tm_core::LatLon { lat: t.lat, lon: t.lon }), t.height)
+                                            (projection.forward(tm_core::LatLon { lat: t.lat, lon: t.lon }), t.height, t.crown)
                                         })
                                         .collect()
                                 }
@@ -1007,14 +1007,14 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     std::fs::write(args.out.join("IMPORT.txt"), import_text(settings.profile, &extras))?;
                     // Instances for engines that place their own models: glTF axes,
                     // relative to the level origin, grouped by kind.
-                    let mut by_kind: std::collections::BTreeMap<String, Vec<[f64; 5]>> = Default::default();
+                    let mut by_kind: std::collections::BTreeMap<String, Vec<[f64; 6]>> = Default::default();
                     for i in &instances {
                         let k = serde_json::to_value(i.kind)?.as_str().unwrap_or("other").to_string();
                         let r = |v: f64| (v * 100.0).round() / 100.0;
-                        by_kind.entry(k).or_default().push([r(i.x), r(i.z), r(-i.y), r(i.yaw), r(i.scale)]);
+                        by_kind.entry(k).or_default().push([r(i.x), r(i.z), r(-i.y), r(i.yaw), r(i.scale), r(i.crown)]);
                     }
                     let inst = serde_json::json!({
-                        "format": "per kind: [x, y, z, yaw_radians, scale] in glTF axes (+y up, -z north), metres from the level origin",
+                        "format": "per kind: [x, y, z, yaw_radians, scale, crown] in glTF axes (+y up, -z north), metres from the level origin; crown = extra horizontal scale (x and z) of the crown",
                         "count": instances.len(),
                         "instances": by_kind,
                     });
@@ -1040,7 +1040,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             .map(|i| {
                                 let ll = projection.inverse(tm_core::Local::new(i.x, i.y));
                                 serde_json::json!({"lon": ll.lon, "lat": ll.lat, "x": i.x, "y": i.y,
-                                    "height": (i.height() * 10.0).round() / 10.0, "kind": i.kind, "source": i.source})
+                                    "height": (i.height() * 10.0).round() / 10.0, "crown": (i.crown_width() * 10.0).round() / 10.0, "kind": i.kind, "source": i.source})
                             })
                             .collect();
                         std::fs::write(dir.join("trees.json"), serde_json::to_vec(&trees)?)?;

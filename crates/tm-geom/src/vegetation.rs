@@ -43,6 +43,11 @@ impl Instance {
     pub fn height(&self) -> f64 {
         model_height(self.kind, self.variant) * self.scale
     }
+
+    /// Crown diameter of the placed model, metres.
+    pub fn crown_width(&self) -> f64 {
+        2.0 * model_radius(self.kind, self.variant) * self.scale * self.crown
+    }
 }
 
 impl Kind {
@@ -62,6 +67,9 @@ pub struct Instance {
     /// Rotation around the vertical axis, radians, and uniform scale.
     pub yaw: f64,
     pub scale: f64,
+    /// Extra horizontal scale of the crown (1 = the model's own proportions):
+    /// measured crown width against the model's (M23).
+    pub crown: f64,
     /// Model variant (0-2): for broadleaf trees round, tall or wide crown.
     pub variant: u8,
     /// Where position and height came from.
@@ -78,6 +86,37 @@ fn model_height(kind: Kind, variant: u8) -> f64 {
         (Kind::Bush, _) => 1.7,
         _ => 1.0,
     }
+}
+
+/// Horizontal radius of a model at scale 1, metres (widest part of the crown).
+fn model_radius(kind: Kind, variant: u8) -> f64 {
+    static RADII: std::sync::OnceLock<BTreeMap<(Kind, u8), f64>> = std::sync::OnceLock::new();
+    let radii = RADII.get_or_init(|| {
+        [Kind::Broadleaf, Kind::Conifer, Kind::Bush]
+            .iter()
+            .flat_map(|&k| (0..3u8).map(move |v| (k, v)))
+            .map(|(k, v)| {
+                let r = model(k, u64::from(v))
+                    .0
+                    .iter()
+                    .flat_map(|(tri, _)| tri.iter())
+                    .map(|p| p[0].hypot(p[1]))
+                    .fold(0.0, f64::max);
+                ((k, v), r)
+            })
+            .collect()
+    });
+    radii.get(&(kind, variant % 3)).copied().unwrap_or(1.0)
+}
+
+/// Crown factor so the model's crown is as wide as the measured one (0 = not
+/// measured: keep the model's proportions), within 0.5-2x.
+fn crown_factor(kind: Kind, variant: u8, height: f64, crown: f64) -> f64 {
+    if crown <= 0.0 {
+        return 1.0;
+    }
+    let scale = (height / model_height(kind, variant)).clamp(0.25, 4.0);
+    (crown / 2.0 / (model_radius(kind, variant) * scale)).clamp(0.5, 2.0)
 }
 
 /// Default variant from the position, so neighbours differ.
@@ -165,7 +204,12 @@ fn clear(g: &GroundGrid, p: Local, r: f64) -> bool {
 /// `canopy` holds trees measured from a canopy height model (position and
 /// height, ADR 0015). When it is not empty it replaces the random forest,
 /// park and scrub fill: trees then stand where they really grow.
-pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Local, f32)]) -> Vec<Instance> {
+pub fn place(
+    map: &MapData,
+    ground: &GroundGrid,
+    hf: &Heightfield,
+    canopy: &[(Local, f32, f32)],
+) -> Vec<Instance> {
     // Zones on a 2 m raster over the ground grid's extent.
     let gs = &ground.spec;
     let zspec = Spec {
@@ -244,6 +288,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
                             z: hf.sample(c) as f64,
                             yaw: unit(h, 3) * std::f64::consts::TAU,
                             scale: 0.55 + 0.15 * roll,
+                            crown: 1.0,
                             variant: pos_variant(c.x, c.y),
                             source: tm_mapdata::Provenance::Modelled,
                         });
@@ -261,6 +306,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
                     z: hf.sample(p) as f64,
                     yaw: unit(h, 3) * std::f64::consts::TAU,
                     scale: 0.8 + 0.45 * unit(mix(h), 0),
+                    crown: 1.0,
                     variant: pos_variant(p.x, p.y),
                     source: tm_mapdata::Provenance::Modelled,
                 })
@@ -277,7 +323,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
         let roof_at = |p: Local| grid_cell(&zspec, p).is_some_and(|(ix, iy)| roofs[iy * zspec.nx + ix]);
         out = canopy
             .par_iter()
-            .filter_map(|&(p, height)| {
+            .filter_map(|&(p, height, crown)| {
                 if roof_at(p) {
                     return None;
                 }
@@ -304,6 +350,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
                     z: hf.sample(p) as f64,
                     yaw: unit(h, 1) * std::f64::consts::TAU,
                     scale: (f64::from(height) / model_height(kind, variant)).clamp(0.25, 4.0),
+                    crown: crown_factor(kind, variant, f64::from(height), f64::from(crown)),
                     source: tm_mapdata::Provenance::Measured,
                     variant,
                 })
@@ -355,6 +402,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
             z: hf.sample(pos) as f64,
             yaw: unit(h, 1) * std::f64::consts::TAU,
             scale,
+            crown: 1.0,
             variant,
             source: if pt.height.is_some() {
                 tm_mapdata::Provenance::Tagged
@@ -380,6 +428,7 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
                         z: hf.sample(p) as f64,
                         yaw: unit(h, 0) * std::f64::consts::TAU,
                         scale: 0.7 + 0.2 * unit(h, 1),
+                        crown: 1.0,
                         variant: pos_variant(p.x, p.y),
                         source: tm_mapdata::Provenance::Mapped,
                     });
@@ -390,11 +439,42 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
         }
     }
     if measured {
-        // A mapped tree replaces the measured crown it stands in.
-        let mapped: std::collections::HashSet<(i64, i64)> = out[canopy_trees..]
+        // A mapped tree replaces the measured crown it stands in and takes over
+        // its measured crown width, and its height unless the height is tagged.
+        let cell = |x: f64, y: f64| ((x / 3.0).floor() as i64, (y / 3.0).floor() as i64);
+        let mut index: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+        for (k, i) in out[..canopy_trees].iter().enumerate() {
+            index.entry(cell(i.x, i.y)).or_default().push(k);
+        }
+        let (canopy, mapped) = out.split_at_mut(canopy_trees);
+        for m in mapped
+            .iter_mut()
+            .filter(|i| matches!(i.kind, Kind::Broadleaf | Kind::Conifer))
+        {
+            let (cx, cy) = cell(m.x, m.y);
+            let nearest = (-1..=1)
+                .flat_map(|dx| (-1..=1).map(move |dy| (cx + dx, cy + dy)))
+                .filter_map(|c| index.get(&c))
+                .flatten()
+                .map(|&k| (k, (canopy[k].x - m.x).hypot(canopy[k].y - m.y)))
+                .filter(|&(_, d)| d <= 3.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((k, _)) = nearest {
+                let c = &canopy[k];
+                // Tagged heights stay: in Vienna they match the city register better than
+                // the 1 m canopy model (ADR 0023).
+                if m.source != tm_mapdata::Provenance::Tagged {
+                    m.scale = (c.height() / model_height(m.kind, m.variant)).clamp(0.25, 4.0);
+                    m.source = tm_mapdata::Provenance::Measured;
+                }
+                m.crown =
+                    (c.crown_width() / 2.0 / (model_radius(m.kind, m.variant) * m.scale)).clamp(0.5, 2.0);
+            }
+        }
+        let taken: std::collections::HashSet<(i64, i64)> = out[canopy_trees..]
             .iter()
             .filter(|i| matches!(i.kind, Kind::Broadleaf | Kind::Conifer))
-            .map(|i| ((i.x / 3.0).floor() as i64, (i.y / 3.0).floor() as i64))
+            .map(|i| cell(i.x, i.y))
             .collect();
         let mut k = 0;
         out.retain(|i| {
@@ -402,8 +482,8 @@ pub fn place(map: &MapData, ground: &GroundGrid, hf: &Heightfield, canopy: &[(Lo
             if k > canopy_trees {
                 return true;
             }
-            let (cx, cy) = ((i.x / 3.0).floor() as i64, (i.y / 3.0).floor() as i64);
-            !(-1..=1).any(|dx| (-1..=1).any(|dy| mapped.contains(&(cx + dx, cy + dy))))
+            let (cx, cy) = cell(i.x, i.y);
+            !(-1..=1).any(|dx| (-1..=1).any(|dy| taken.contains(&(cx + dx, cy + dy))))
         });
     }
     out.sort_by(|a, b| {
@@ -689,7 +769,8 @@ pub fn placements(
         p.translation
             .push([(i.x - o.x) as f32, (i.z - 0.1) as f32, -(i.y - o.y) as f32]);
         p.rotation.push([0.0, s as f32, 0.0, c as f32]);
-        p.scale.push([i.scale as f32; 3]);
+        let (s, c) = (i.scale as f32, (i.scale * i.crown) as f32);
+        p.scale.push([c, s, c]);
     }
     out
 }
@@ -732,7 +813,8 @@ pub fn meshes(instances: &[Instance], grid: &ChunkGrid, chunks: &[ChunkId]) -> B
                 // Model (x east, y north, z up) to glTF (x, z, -y): a proper rotation, winding kept.
                 for ((p, n), uv) in md.pos.iter().zip(&md.nrm).zip(&md.uv) {
                     let (x, y) = (p[0] * c - p[1] * s, p[0] * s + p[1] * c);
-                    let (x, y, z) = (i.x + x * i.scale, i.y + y * i.scale, i.z - 0.1 + p[2] * i.scale);
+                    let hs = i.scale * i.crown;
+                    let (x, y, z) = (i.x + x * hs, i.y + y * hs, i.z - 0.1 + p[2] * i.scale);
                     m.positions.push([(x - o.x) as f32, z as f32, -(y - o.y) as f32]);
                     let (nx, ny) = (n[0] * c - n[1] * s, n[0] * s + n[1] * c);
                     m.normals.push([nx as f32, n[2] as f32, -ny as f32]);
@@ -801,6 +883,7 @@ mod tests {
             z: 12.0,
             yaw: 0.7,
             scale: 1.3,
+            crown: 1.0,
             variant: 1,
             source: tm_mapdata::Provenance::Modelled,
         }];
