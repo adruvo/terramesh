@@ -800,9 +800,6 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     let m = map.as_mut().expect("map built");
                     let (lo, hi) = m.local_extent();
                     chunk_ids = grid.covering(lo, hi);
-                    // Buildings in the buffer past the last chunk would float
-                    // without terrain: cut them at the chunk edge.
-                    tm_geom::building::clip_to_chunks(&mut m.buildings, &grid, &chunk_ids);
                     let first = chunk_ids[0];
                     let last = *chunk_ids.last().expect("at least one chunk");
                     let nx = (last.x - first.x + 1) as usize * cells + 1;
@@ -859,6 +856,14 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             }
                         }
                     }
+                    // Buildings in the buffer past the last chunk would float
+                    // without terrain: cut them at the chunk edge (after heights and
+                    // LoD2 are known, so a cut LoD2 building keeps its heights).
+                    tm_geom::building::clip_to_chunks(
+                        &mut map.as_mut().expect("map built").buildings,
+                        &grid,
+                        &chunk_ids,
+                    );
                     if args.fields == BuildingSource::Surveyed && args.dem.is_empty() {
                         let t_f = std::time::Instant::now();
                         let mm = map.as_mut().expect("map built");

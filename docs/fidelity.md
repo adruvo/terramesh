@@ -171,10 +171,15 @@ Ostrava against the city's 3D building model LOD 2.3, 2384 buildings
 | OSM tags and defaults | 0.85 m | 3.26 m | 45.4 % |
 | DMP 1G (ČÚZK), downloaded per area | -0.04 m | 1.38 m | 79.4 % (measured masses: 89.1 %) |
 
-Zurich-West against our swissBUILDINGS3D heights, 278 buildings: OSM 64 % within 2 m,
-swissSURFACE3D 27 %, median -2.4 m. An independent Python measurement on the same tiles
-agrees with ours (90 % within 2 m), so the gap is between lidar and our LoD2 heights; open,
-see ADR 0030.
+Zurich against our swissBUILDINGS3D heights. Before 2026-12-07 these were about 3 m too
+tall (ground surfaces below the terrain, ADR 0030); after standing them on swissALTI3D:
+
+| Area | Buildings | Lidar bias before | after | Within 2 m before | after |
+|---|---|---|---|---|---|
+| Old town | 1526 | -3.21 m | -0.61 m | 9.2 % | 68.4 % |
+| Zurich-West | 278 | -0.81 m | +0.45 m | 27.3 % | 58.6 % |
+
+![Zurich old town with LoD2 on swissALTI3D terrain, Godot](screenshots/m28-zuerich-godot.png)
 
 Vienna against OSM `height` tags (no independent 3D reference reachable, ADR 0030):
 

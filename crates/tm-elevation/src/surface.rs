@@ -333,6 +333,12 @@ impl Surface {
         self.pixel(x, y)
     }
 
+    /// Surface height at projected coordinates in this surface's CRS (nearest
+    /// pixel), NaN outside or on nodata.
+    pub fn at_xy(&self, x: f64, y: f64) -> f32 {
+        self.pixel(x, y)
+    }
+
     fn pixel(&self, x: f64, y: f64) -> f32 {
         let c = ((x - self.x0) / self.sx).floor();
         let r = ((self.y0 - y) / self.sy).floor();

@@ -85,9 +85,15 @@ Switzerland, Zurich-West (8.500,47.385,8.512,47.393, flat): the Rust measurement
 independent Python measurement on the same tiles (90.4 % within 2 m, median -0.13 m), but both
 differ from our swissBUILDINGS3D heights by a median of -2.4 m (only 21 % within 2 m; OSM
 heights 64 %). Our LoD2 height is the roof top above the lowest GroundSurface vertex, and the
-LoD2 epoch differs from the 2024 lidar (a 72 m LoD2 tower is 21 m in the lidar). Whether
-swissBUILDINGS3D ground surfaces sit below the terrain, making our Swiss LoD2 buildings too
-tall, is open and checked in M29.
+LoD2 epoch differs from the 2024 lidar (a 72 m LoD2 tower is 21 m in the lidar). Checked on
+2026-12-07 against the raw sheet 1091-14 (235 buildings): swissBUILDINGS3D roofs agree with
+the lidar (roof top minus lidar maximum, median +0.52 m), but the GroundSurface lies a median
+3.14 m below the lidar ground around the building, so our Swiss LoD2 buildings were about 3 m
+too tall. Fix: Swiss LoD2 buildings now stand on the lowest swissALTI3D terrain point of their
+footprint (2 m COG per km, same agency and height datum, found through STAC, about 1 MB per
+km2); the GroundSurface is only the fallback. After the fix, lidar against our LoD2 heights:
+Zurich old town (1526 buildings) bias -3.21 m -> -0.61 m, within 2 m 9.2 % -> 68.4 %;
+Zurich-West (278) bias -0.81 m -> +0.45 m, within 2 m 27.3 % -> 58.6 %.
 
 Austria, Vienna: no independent 3D reference was reachable (the city's building-body WFS
 FMZKBKMOGD answered with a server error on 2026-12-07, and the LoD2 roof model has no direct

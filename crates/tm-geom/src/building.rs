@@ -727,6 +727,9 @@ pub fn clip_to_chunks(buildings: &mut Vec<Building>, grid: &tm_core::ChunkGrid, 
             match cut(&m.footprint) {
                 Some(f) => {
                     m.footprint = f;
+                    // Surveyed surfaces cannot be cut cleanly: keep the mass as a
+                    // prism with the surveyed wall and roof heights.
+                    m.lod2 = None;
                     true
                 }
                 None => false,

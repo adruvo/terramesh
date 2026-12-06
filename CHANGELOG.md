@@ -23,6 +23,12 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Swiss LoD2 buildings were about 3 m too tall: swissBUILDINGS3D ground surfaces lie below
+  the terrain. Buildings now stand on the lowest swissALTI3D terrain point of their footprint
+  (ADR 0030); the parsed-LoD2 cache key moves to v2.
+- LoD2 buildings cut at the chunk edge kept their whole surveyed mesh; cutting now runs after
+  LoD2 and measured heights are applied, and a cut mass becomes a prism with its surveyed
+  heights.
 - Buildings reaching past the level's chunks were drawn whole and hung over the void beyond
   the terrain; they are now cut at the chunk edge with a wall along the cut. Manifest building
   counts no longer include buildings outside the chunks (old-town fixture: default heights

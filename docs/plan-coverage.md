@@ -147,8 +147,8 @@ before and after go into `docs/fidelity.md`.
   They are now cut at the chunk edge (`tm_geom::building::clip_to_chunks`); buildings fully
   outside are dropped from the map, so manifest counts no longer include them.
 
-- Open: swissBUILDINGS3D heights in our pipeline are a median 2.4 m above two independent
-  lidar measurements in Zurich-West (ADR 0030); check the LoD2 ground reference in M29.
+- Fixed 2026-12-07: swissBUILDINGS3D ground surfaces lie about 3 m below the terrain, so Swiss
+  LoD2 buildings were 3 m too tall; they now stand on swissALTI3D terrain (ADR 0030).
 
 ## Open questions for the owner
 

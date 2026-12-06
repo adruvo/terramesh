@@ -15,7 +15,7 @@ use geo::{Area, Centroid, Contains, Coord, LineString, Polygon, TriangulateEarcu
 use rayon::prelude::*;
 use tm_cache::Cache;
 use tm_core::{Bbox, DataSource, LatLon, Projection};
-use tm_elevation::surface::Crs;
+use tm_elevation::surface::{Crs, Surface};
 use tm_mapdata::MapData;
 use tm_mapdata::buildings::Lod2;
 
@@ -323,6 +323,7 @@ fn parse_citygml<R: std::io::BufRead>(
     to_local: &Affine,
     keep: &geo::Rect<f64>,
     pre: [f64; 4],
+    terrain: Option<&Surface>,
 ) -> Vec<Surveyed> {
     use quick_xml::events::Event;
     #[derive(Clone, Copy, PartialEq)]
@@ -343,6 +344,8 @@ fn parse_citygml<R: std::io::BufRead>(
     let mut skip = false;
     let mut first = true;
     let mut ring_text = String::new();
+    // Projected x, y of the building's ground surface vertices.
+    let mut ground_xy: Vec<(f64, f64)> = Vec::new();
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => match e.local_name().into_inner() {
@@ -350,6 +353,7 @@ fn parse_citygml<R: std::io::BufRead>(
                     in_building += 1;
                     if in_building == 1 {
                         polys.clear();
+                        ground_xy.clear();
                         skip = false;
                         first = true;
                     }
@@ -383,6 +387,9 @@ fn parse_citygml<R: std::io::BufRead>(
                             continue;
                         }
                     }
+                    if kind == Kind::Ground && terrain.is_some() {
+                        ground_xy.extend(v.as_chunks::<3>().0.iter().map(|c| (c[0], c[1])));
+                    }
                     let mut ring: Vec<[f64; 3]> = v
                         .as_chunks::<3>()
                         .0
@@ -414,6 +421,19 @@ fn parse_citygml<R: std::io::BufRead>(
                     if !base.is_finite() || base == f64::MAX {
                         continue;
                     }
+                    // Where a terrain model in the same datum is given, the building stands
+                    // on the lowest terrain point of its footprint instead (swissBUILDINGS3D
+                    // ground surfaces lie about 3 m below the terrain, ADR 0030).
+                    let base = terrain
+                        .map(|t| {
+                            ground_xy
+                                .iter()
+                                .map(|&(x, y)| f64::from(t.at_xy(x, y)))
+                                .filter(|v| v.is_finite())
+                                .fold(f64::MAX, f64::min)
+                        })
+                        .filter(|v| *v < f64::MAX)
+                        .unwrap_or(base);
                     let mut s = Surveyed {
                         ground: Vec::new(),
                         roof: Vec::new(),
@@ -488,7 +508,7 @@ fn bayern(cache: &Cache, window: &Bbox, proj: &Projection) -> anyhow::Result<Vec
                 Err(err) => return Err(err.into()),
             };
             let f = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(&p)?);
-            Ok(parse_citygml(f, &to_local, &keep, pre))
+            Ok(parse_citygml(f, &to_local, &keep, pre, None))
         })
         .collect();
     let mut out = Vec::new();
@@ -555,6 +575,13 @@ fn swiss(cache: &Cache, window: &Bbox, proj: &Projection) -> anyhow::Result<Vec<
     }
     let to_local = Affine::fit(window, crs, proj);
     let keep = keep_rect(window, proj);
+    let terrain = match swiss_terrain(cache, window) {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::warn!(error = %e, "swissALTI3D unavailable, LoD2 ground surfaces used");
+            None
+        }
+    };
     let parts: Vec<anyhow::Result<Vec<Surveyed>>> = sheets
         .par_iter()
         .map(|(sheet, (year, href))| {
@@ -565,7 +592,7 @@ fn swiss(cache: &Cache, window: &Bbox, proj: &Projection) -> anyhow::Result<Vec<
                 let entry = zip.by_index(i)?;
                 if entry.name().ends_with(".gml") {
                     let r = std::io::BufReader::with_capacity(1 << 20, entry);
-                    out.extend(parse_citygml(r, &to_local, &keep, pre));
+                    out.extend(parse_citygml(r, &to_local, &keep, pre, terrain.as_ref()));
                 }
             }
             Ok(out)
@@ -576,6 +603,50 @@ fn swiss(cache: &Cache, window: &Bbox, proj: &Projection) -> anyhow::Result<Vec<
         out.extend(p?);
     }
     Ok(out)
+}
+
+/// swissALTI3D terrain (2 m COG per km, LV95, same height datum as swissBUILDINGS3D)
+/// over `window`, the newest year per tile.
+fn swiss_terrain(cache: &Cache, window: &Bbox) -> anyhow::Result<Option<Surface>> {
+    let url = format!(
+        "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissalti3d/items?bbox={:.5},{:.5},{:.5},{:.5}&limit=100",
+        window.min_lon, window.min_lat, window.max_lon, window.max_lat
+    );
+    let key = format!(
+        "lod2/swiss/alti/{:.5}_{:.5}_{:.5}_{:.5}.json",
+        window.min_lon, window.min_lat, window.max_lon, window.max_lat
+    );
+    let index: serde_json::Value = serde_json::from_slice(&std::fs::read(cache.fetch(&url, &key, TTL)?)?)?;
+    // Tile ("2680-1248") -> (year, 2 m GeoTIFF URL); ids are swissalti3d_{year}_{tile}.
+    let mut tiles: std::collections::BTreeMap<String, (String, String)> = Default::default();
+    for f in index["features"].as_array().into_iter().flatten() {
+        let Some(id) = f["id"].as_str() else { continue };
+        let mut parts = id.rsplitn(3, '_');
+        let (Some(tile), Some(year)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let Some(href) = f["assets"]
+            .as_object()
+            .and_then(|a| a.iter().find(|(k, _)| k.ends_with("_2_2056_5728.tif")))
+            .and_then(|(_, a)| a["href"].as_str())
+        else {
+            continue;
+        };
+        let e = tiles
+            .entry(tile.to_string())
+            .or_insert((String::new(), String::new()));
+        if year > e.0.as_str() {
+            *e = (year.to_string(), href.to_string());
+        }
+    }
+    let mut parts = Vec::new();
+    for (tile, (year, href)) in &tiles {
+        let p = cache.fetch(href, &format!("lod2/swiss/alti/{year}_{tile}_2m.tif"), TTL)?;
+        if let Some(s) = tm_elevation::surface::read_surface(&p, window, Some(2056))? {
+            parts.push(s);
+        }
+    }
+    Ok(tm_elevation::surface::mosaic(parts))
 }
 
 fn keep_rect(window: &Bbox, proj: &Projection) -> geo::Rect<f64> {
@@ -648,7 +719,7 @@ pub fn apply(map: &mut MapData, cache: &Cache, bbox: &Bbox, proj: &Projection) -
     for source in Source::for_area(bbox) {
         // Parsed buildings per source and area (the Swiss sheets are GBs of XML).
         let key = format!(
-            "{source:?}_{:.6}_{:.6}_{:.6}_{:.6}_v1",
+            "{source:?}_{:.6}_{:.6}_{:.6}_{:.6}_v2",
             bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat
         );
         let got = match cache.get_derived::<Vec<Surveyed>>("lod2", &key) {
