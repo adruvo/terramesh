@@ -36,6 +36,11 @@ pub enum Kind {
     WasteBasket,
     TrafficSignals,
     Bollard,
+    BusStop,
+    Shelter,
+    PowerTower,
+    PowerPole,
+    Chimney,
 }
 
 /// A tree measured in a canopy height model.
@@ -421,13 +426,24 @@ pub fn place(
             PointKind::WasteBasket => Kind::WasteBasket,
             PointKind::TrafficSignals => Kind::TrafficSignals,
             PointKind::Bollard => Kind::Bollard,
+            PointKind::BusStop { .. } => Kind::BusStop,
+            PointKind::PowerTower => Kind::PowerTower,
+            PointKind::PowerPole => Kind::PowerPole,
+            PointKind::Chimney => Kind::Chimney,
             _ => continue,
         };
-        // Signals are mapped on the road centre line: stand the pole at the right kerb.
-        let pos = if kind == Kind::TrafficSignals {
-            kerb_side(map, pt.pos)
-        } else {
-            pt.pos
+        // Signals and stops mapped on the road centre line stand at the right kerb;
+        // a stop mapped beside the road (a platform) stays where it is.
+        let on_road =
+            matches!(kind, Kind::TrafficSignals | Kind::BusStop) && road_dir(map, pt.pos, 3.0).is_some();
+        let pos = if on_road { kerb_side(map, pt.pos) } else { pt.pos };
+        // Facing: stops along the nearest road, power supports across their line.
+        let facing = match kind {
+            Kind::BusStop => road_dir(map, pos, 30.0),
+            Kind::PowerTower | Kind::PowerPole => {
+                line_dir(map, pt.pos).map(|a| (a + std::f64::consts::FRAC_PI_2, 1.0))
+            }
+            _ => None,
         };
         if ground_at(ground, pos).is_none() {
             continue;
@@ -437,14 +453,37 @@ pub fn place(
             // Tagged height is the real top of the crown: scale the model to it.
             (Kind::Broadleaf | Kind::Conifer, Some(t)) => (t / model_height(kind, variant)).clamp(0.25, 4.0),
             (Kind::Broadleaf | Kind::Conifer, None) => 0.75 + 0.3 * unit(h, 0),
+            (Kind::Chimney, Some(t)) => (t / 30.0).clamp(0.2, 10.0),
             _ => 1.0,
         };
+        let yaw = facing
+            .map(|(a, _)| a)
+            .unwrap_or(unit(h, 1) * std::f64::consts::TAU);
+        if let (PointKind::BusStop { shelter: true }, Some((a, side))) = (&pt.kind, facing) {
+            // Shelter behind the sign (1.6 m from a kerb sign, 1 m from a platform
+            // node), its open side (-y) towards the road.
+            let (nx, ny) = (-a.sin() * side, a.cos() * side);
+            let back = if on_road { 1.6 } else { 1.0 };
+            let q = Local::new(pos.x + nx * back, pos.y + ny * back);
+            let sy = if side > 0.0 { a } else { a + std::f64::consts::PI };
+            out.push(Instance {
+                kind: Kind::Shelter,
+                x: q.x,
+                y: q.y,
+                z: hf.sample(q) as f64,
+                yaw: sy,
+                scale: 1.0,
+                crown: 1.0,
+                variant: 0,
+                source: tm_mapdata::Provenance::Mapped,
+            });
+        }
         out.push(Instance {
             kind,
             x: pos.x,
             y: pos.y,
             z: hf.sample(pos) as f64,
-            yaw: unit(h, 1) * std::f64::consts::TAU,
+            yaw,
             scale,
             crown: 1.0,
             variant,
@@ -605,9 +644,9 @@ const PALETTE: [[u8; 3]; 16] = [
     [52, 56, 52],    // 10 bin
     [26, 27, 30],    // 11 signal head
     [222, 222, 214], // 12 reflective band
-    [0; 3],
-    [0; 3],
-    [0; 3],
+    [36, 84, 160],   // 13 sign blue
+    [150, 176, 184], // 14 shelter glass
+    [120, 122, 118], // 15 galvanised steel
 ];
 
 pub fn palette_rgb() -> Vec<u8> {
@@ -722,9 +761,72 @@ fn model(kind: Kind, variant: u64) -> Model {
             prism(&mut m, 6, 0.1, 0.1, 0.75, 0.85, 12, false);
             prism(&mut m, 6, 0.1, 0.06, 0.85, 0.9, 10, true);
         }
+        Kind::BusStop => {
+            // Pole with a sign plate across the road direction (model x along the road).
+            prism(&mut m, 6, 0.04, 0.04, 0.0, 2.9, 7, false);
+            cuboid(&mut m, [-0.25, 0.25, -0.03, 0.03, 2.3, 2.85], 13);
+        }
+        Kind::Shelter => {
+            // Glass shelter, 3.2 x 1.5 m, open towards -y (the road side).
+            for x in [-1.55, 1.55] {
+                for y in [-0.7, 0.7] {
+                    cuboid(&mut m, [x - 0.04, x + 0.04, y - 0.04, y + 0.04, 0.0, 2.3], 15);
+                }
+            }
+            cuboid(&mut m, [-1.65, 1.65, -0.8, 0.8, 2.3, 2.42], 15);
+            cuboid(&mut m, [-1.55, 1.55, 0.66, 0.7, 0.1, 2.25], 14);
+            for x in [-1.55, 1.55] {
+                cuboid(&mut m, [x - 0.02, x + 0.02, -0.2, 0.66, 0.1, 2.25], 14);
+            }
+            cuboid(&mut m, [-1.2, 1.2, 0.3, 0.6, 0.42, 0.48], 9);
+        }
+        Kind::PowerTower => {
+            // Lattice tower as a tapered shaft, cross arm at 20 m with the outer
+            // wires at x = +-4.5 m, top wire at 24 m (model x across the line).
+            prism(&mut m, 4, 3.0, 0.7, 0.0, 20.0, 15, false);
+            prism(&mut m, 4, 0.7, 0.25, 20.0, 24.5, 15, true);
+            cuboid(&mut m, [-4.8, 4.8, -0.35, 0.35, 19.8, 20.4], 15);
+        }
+        Kind::Chimney => {
+            // Brick factory chimney, 30 m model (scaled to a tagged height).
+            prism(&mut m, 10, 1.6, 0.9, 0.0, 29.2, 9, false);
+            prism(&mut m, 10, 1.0, 1.0, 29.2, 30.0, 10, true);
+        }
+        Kind::PowerPole => {
+            prism(&mut m, 6, 0.15, 0.11, 0.0, 9.0, 9, true);
+            cuboid(&mut m, [-0.9, 0.9, -0.06, 0.06, 8.6, 8.75], 9);
+        }
     }
     m
 }
+
+/// An axis-aligned box [x0, x1, y0, y1, z0, z1] without a bottom face.
+fn cuboid(m: &mut Model, b: [f64; 6], colour: usize) {
+    let [x0, x1, y0, y1, z0, z1] = b;
+    let p = [
+        [x0, y0, z0],
+        [x1, y0, z0],
+        [x1, y1, z0],
+        [x0, y1, z0],
+        [x0, y0, z1],
+        [x1, y0, z1],
+        [x1, y1, z1],
+        [x0, y1, z1],
+    ];
+    for (a, b, c, d) in [
+        (0, 1, 5, 4),
+        (1, 2, 6, 5),
+        (2, 3, 7, 6),
+        (3, 0, 4, 7),
+        (4, 5, 6, 7),
+    ] {
+        m.0.push(([p[a], p[b], p[c]], colour | FLAT));
+        m.0.push(([p[a], p[c], p[d]], colour | FLAT));
+    }
+}
+
+/// Colour flag: the triangle is wound outwards already and gets a flat normal.
+const FLAT: usize = 1 << 8;
 
 /// A model with shared vertices and smooth normals, triangles facing outwards.
 struct Indexed {
@@ -742,7 +844,8 @@ fn indexed(m: &Model) -> Indexed {
         idx: Vec::new(),
     };
     let mut seen: BTreeMap<([u64; 3], usize), u32> = BTreeMap::new();
-    for (tri, colour) in &m.0 {
+    for (ti, (tri, colour)) in m.0.iter().enumerate() {
+        let (flat, colour) = (colour & FLAT != 0, &(colour & !FLAT));
         let [a, b, c] = *tri;
         let (u, v) = (
             [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
@@ -764,12 +867,16 @@ fn indexed(m: &Model) -> Indexed {
             [cen[0], cen[1], 0.3]
         };
         let mut order = [a, b, c];
-        if n[0] * away[0] + n[1] * away[1] + n[2] * away[2] < 0.0 {
+        if !flat && n[0] * away[0] + n[1] * away[1] + n[2] * away[2] < 0.0 {
             order = [a, c, b];
             n = n.map(|x| -x);
         }
         for p in order {
-            let key = (p.map(f64::to_bits), *colour);
+            // Flat triangles share no vertices (their own normal); others smooth.
+            let key = (
+                p.map(f64::to_bits),
+                *colour + if flat { (ti + 1) << 16 } else { 0 },
+            );
             let k = *seen.entry(key).or_insert_with(|| {
                 out.pos.push(p);
                 out.nrm.push([0.0; 3]);
@@ -789,7 +896,7 @@ fn indexed(m: &Model) -> Indexed {
     out
 }
 
-const KINDS: [Kind; 8] = [
+const KINDS: [Kind; 13] = [
     Kind::Broadleaf,
     Kind::Conifer,
     Kind::Bush,
@@ -798,6 +905,11 @@ const KINDS: [Kind; 8] = [
     Kind::WasteBasket,
     Kind::TrafficSignals,
     Kind::Bollard,
+    Kind::BusStop,
+    Kind::Shelter,
+    Kind::PowerTower,
+    Kind::PowerPole,
+    Kind::Chimney,
 ];
 
 /// Model variant of an instance (three per kind).
@@ -920,6 +1032,63 @@ pub fn meshes(instances: &[Instance], grid: &ChunkGrid, chunks: &[ChunkId]) -> B
 
 /// The point moved from the nearest vehicular road's centre line (within 3 m)
 /// to just beyond its right edge; unchanged when no road is that close.
+/// Direction (radians, x east) of the nearest vehicular road within `max` m,
+/// and the side `p` lies on: +1 left of the road's direction, -1 right.
+fn road_dir(map: &MapData, p: Local, max: f64) -> Option<(f64, f64)> {
+    let mut best: Option<(f64, f64, f64)> = None;
+    for e in map.roads.edges.iter().filter(|e| e.class.is_vehicular()) {
+        for w in e.points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if a.x.min(b.x) - max > p.x
+                || a.x.max(b.x) + max < p.x
+                || a.y.min(b.y) - max > p.y
+                || a.y.max(b.y) + max < p.y
+            {
+                continue;
+            }
+            let (vx, vy) = (b.x - a.x, b.y - a.y);
+            let l2 = (vx * vx + vy * vy).max(1e-9);
+            let t = (((p.x - a.x) * vx + (p.y - a.y) * vy) / l2).clamp(0.0, 1.0);
+            let d = (a.x + vx * t - p.x).hypot(a.y + vy * t - p.y);
+            if d < max && best.is_none_or(|(bd, ..)| d < bd) {
+                let side = if vx * (p.y - a.y) - vy * (p.x - a.x) >= 0.0 {
+                    1.0
+                } else {
+                    -1.0
+                };
+                best = Some((d, vy.atan2(vx), side));
+            }
+        }
+    }
+    best.map(|(_, a, s)| (a, s))
+}
+
+/// Direction of the power line through a tower or pole (mean of its segments).
+fn line_dir(map: &MapData, p: Local) -> Option<f64> {
+    let (mut sx, mut sy) = (0.0, 0.0);
+    for l in map
+        .lines
+        .iter()
+        .filter(|l| matches!(l.kind, LineKind::PowerLine | LineKind::MinorLine))
+    {
+        for (k, q) in l.points.iter().enumerate() {
+            if (q.x - p.x).hypot(q.y - p.y) > 0.5 {
+                continue;
+            }
+            for (a, b) in [(k.wrapping_sub(1), k), (k, k + 1)] {
+                if let (Some(a), Some(b)) = (l.points.get(a), l.points.get(b)) {
+                    let (dx, dy) = (b.x - a.x, b.y - a.y);
+                    let len = dx.hypot(dy).max(1e-9);
+                    // Same sense for both segments so they add up.
+                    sx += dx / len;
+                    sy += dy / len;
+                }
+            }
+        }
+    }
+    (sx.hypot(sy) > 1e-6).then(|| sy.atan2(sx))
+}
+
 fn kerb_side(map: &MapData, p: Local) -> Local {
     let mut best: Option<(f64, Local, (f64, f64), f64)> = None;
     for e in map.roads.edges.iter().filter(|e| e.class.is_vehicular()) {

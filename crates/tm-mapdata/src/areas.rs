@@ -231,6 +231,9 @@ pub enum LineKind {
     CityWall,
     GuardRail,
     TreeRow,
+    /// Overhead power lines (`power=line`, `power=minor_line`); size = wire height.
+    PowerLine,
+    MinorLine,
 }
 
 /// A linear feature: waterway, railway, barrier or tree row.
@@ -290,6 +293,12 @@ fn line_kind(t: &Tags, style: &Style) -> Option<(LineKind, f64)> {
     if t.is("natural", "tree_row") {
         return Some((LineKind::TreeRow, 8.0));
     }
+    match t.get("power") {
+        // Wire heights at the tower and pole cross arms (vegetation models).
+        Some("line") => return Some((LineKind::PowerLine, 20.0)),
+        Some("minor_line") => return Some((LineKind::MinorLine, 8.7)),
+        _ => {}
+    }
     None
 }
 
@@ -333,6 +342,15 @@ pub enum PointKind {
     Peak,
     /// A shop, restaurant, bank... on a node: its building gets a shop front.
     Shop,
+    /// A bus or tram stop; `shelter` when tagged with one.
+    BusStop {
+        shelter: bool,
+    },
+    /// A transmission tower (`power=tower`) or a distribution pole (`power=pole`).
+    PowerTower,
+    PowerPole,
+    /// A free-standing chimney mapped as a node (`man_made=chimney`).
+    Chimney,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -356,6 +374,19 @@ fn point_kind(t: &Tags) -> Option<PointKind> {
     }
     if t.is("natural", "peak") {
         return Some(PointKind::Peak);
+    }
+    if t.is("man_made", "chimney") && !t.has("building") {
+        return Some(PointKind::Chimney);
+    }
+    match t.get("power") {
+        Some("tower") => return Some(PointKind::PowerTower),
+        Some("pole") => return Some(PointKind::PowerPole),
+        _ => {}
+    }
+    if t.is("highway", "bus_stop") || (t.is("public_transport", "platform") && t.is("bus", "yes")) {
+        return Some(PointKind::BusStop {
+            shelter: t.is("shelter", "yes"),
+        });
     }
     match t.get("highway") {
         Some("street_lamp") => return Some(PointKind::StreetLamp),

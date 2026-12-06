@@ -43,7 +43,7 @@ pub enum Provenance {
 
 pub use areas::{Area, AreaKind, Line, LineKind, Point, PointKind};
 pub use buildings::{Building, Mass, Roof, RoofShape};
-pub use roads::{RoadClass, RoadEdge, RoadNetwork, RoadNode};
+pub use roads::{Markings, RoadClass, RoadEdge, RoadNetwork, RoadNode};
 pub use style::Style;
 
 /// Counters of what was skipped or repaired, reported in the run summary.

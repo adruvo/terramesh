@@ -41,7 +41,7 @@ pub fn to_geojson(m: &MapData) -> Value {
         f.push(feature(
             json!({"type": "LineString", "coordinates": line(p, &e.points)}),
             json!({"layer": "road", "class": e.class.as_str(), "width": e.width, "lanes": e.lanes,
-                   "oneway": e.oneway, "bridge": e.bridge, "tunnel": e.tunnel}),
+                   "oneway": e.oneway, "bridge": e.bridge, "tunnel": e.tunnel, "markings": e.markings}),
         ));
     }
     for n in m.roads.nodes.iter().filter(|n| n.degree > 2) {

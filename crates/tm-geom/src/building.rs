@@ -30,6 +30,8 @@ pub enum FacadeStyle {
     Shop,
     /// Prefabricated concrete panel blocks (1955-1995 estates).
     Panel,
+    /// Glass curtain wall, only where `building:material` is glass or mirror.
+    Glass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -157,6 +159,9 @@ fn quantise(c: [u8; 3]) -> [u8; 3] {
 }
 
 fn facade_style(kind: &str, material: Option<&str>, levels: Option<f64>, year: Option<i32>) -> FacadeStyle {
+    if matches!(material, Some("glass" | "mirror")) {
+        return FacadeStyle::Glass;
+    }
     if matches!(material, Some("panel" | "concrete_panel" | "prefabricated")) {
         return FacadeStyle::Panel;
     }
@@ -411,6 +416,7 @@ pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(Ma
         let wall_colour = m.colour.as_deref().and_then(parse_colour).unwrap_or(match style {
             FacadeStyle::Industrial => [196, 194, 188],
             FacadeStyle::Stone => [206, 196, 176],
+            FacadeStyle::Glass => [150, 162, 170],
             FacadeStyle::Panel => PANEL[(seed % PANEL.len() as u64) as usize],
             _ => PLASTER[(seed % PLASTER.len() as u64) as usize],
         });

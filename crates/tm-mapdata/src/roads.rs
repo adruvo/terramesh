@@ -121,6 +121,98 @@ pub struct RoadEdge {
     pub sidewalk_left: bool,
     pub sidewalk_right: bool,
     pub surface: Option<String>,
+    #[serde(default)]
+    pub markings: Markings,
+}
+
+/// Road markings from tags (ADR 0025). Lanes left to right in travel direction.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Markings {
+    /// Lane lines are drawn: `lanes` is tagged or the road is tertiary or above,
+    /// and `lane_markings` is not `no`.
+    pub drawn: bool,
+    /// Lanes against the way direction on a two-way road (`lanes:backward`).
+    pub backward: Option<u32>,
+    /// `turn:lanes` per lane, with the way direction and against it.
+    pub turn_forward: Vec<String>,
+    pub turn_backward: Vec<String>,
+    /// `overtaking=no`: a solid centre line.
+    pub solid_centre: bool,
+    /// Kerb height on the left and right of the way, metres, when tagged
+    /// (`sidewalk:<side>:kerb`, `kerb:<side>`, `kerb`): raised 0.15, rolled 0.08,
+    /// lowered 0.03, flush or no 0.
+    #[serde(default)]
+    pub kerb_left: Option<f64>,
+    #[serde(default)]
+    pub kerb_right: Option<f64>,
+}
+
+fn kerb_height(v: &str) -> Option<f64> {
+    match v {
+        "raised" | "regular" | "yes" => Some(0.15),
+        "rolled" | "semi_raised" => Some(0.08),
+        "lowered" => Some(0.03),
+        "flush" | "no" | "none" => Some(0.0),
+        _ => None,
+    }
+}
+
+fn kerb_side(t: &Tags, side: &str) -> Option<f64> {
+    for k in [
+        format!("sidewalk:{side}:kerb"),
+        "sidewalk:both:kerb".to_string(),
+        format!("kerb:{side}"),
+        "kerb:both".to_string(),
+        "kerb".to_string(),
+    ] {
+        if let Some(h) = t.get(&k).and_then(kerb_height) {
+            return Some(h);
+        }
+    }
+    None
+}
+
+fn markings(t: &Tags, class: RoadClass, lanes: u32, oneway: bool) -> Markings {
+    let major = matches!(
+        class,
+        RoadClass::Motorway
+            | RoadClass::Trunk
+            | RoadClass::Primary
+            | RoadClass::Secondary
+            | RoadClass::Tertiary
+    );
+    let count = |k: &str| {
+        t.get(k)
+            .and_then(parse::number)
+            .map(|v| v.round().max(0.0) as u32)
+    };
+    let split = |k: &str| {
+        t.get(k)
+            .map(|v| v.split('|').map(str::to_string).collect())
+            .unwrap_or_default()
+    };
+    let backward = if oneway {
+        None
+    } else {
+        count("lanes:backward").or_else(|| count("lanes:forward").map(|f| lanes.saturating_sub(f)))
+    };
+    Markings {
+        drawn: (t.has("lanes") || major) && !t.is("lane_markings", "no"),
+        backward,
+        turn_forward: if oneway {
+            split("turn:lanes")
+        } else {
+            split("turn:lanes:forward")
+        },
+        turn_backward: if oneway {
+            Vec::new()
+        } else {
+            split("turn:lanes:backward")
+        },
+        solid_centre: t.is("overtaking", "no"),
+        kerb_left: kerb_side(t, "left"),
+        kerb_right: kerb_side(t, "right"),
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -143,6 +235,7 @@ struct Attrs {
     sidewalk_left: bool,
     sidewalk_right: bool,
     surface: Option<String>,
+    markings: Markings,
 }
 
 fn attrs(t: &Tags, style: &Style) -> Option<Attrs> {
@@ -190,6 +283,7 @@ fn attrs(t: &Tags, style: &Style) -> Option<Attrs> {
         sidewalk_left: left,
         sidewalk_right: right,
         surface: t.get("surface").map(str::to_string),
+        markings: markings(t, class, lanes, oneway),
     })
 }
 
@@ -287,6 +381,7 @@ pub fn build(osm: &OsmData, proj: &Projection, style: &Style, stats: &mut Stats)
                 sidewalk_left: a.sidewalk_left,
                 sidewalk_right: a.sidewalk_right,
                 surface: a.surface.clone(),
+                markings: a.markings.clone(),
             });
             start = i;
         }

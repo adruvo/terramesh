@@ -278,7 +278,8 @@ fn acquire(input: &InputArgs, cache: &Cache, read_box: Bbox) -> Result<Source> {
 }
 
 /// Bump when the extraction or `OsmData` changes, so old cache entries are ignored.
-const EXTRACT_CACHE_VERSION: &str = "osm-extract-1";
+// 2: turn lanes, overtaking, lane markings, kerbs, shelters and bus platforms kept (ADR 0025).
+const EXTRACT_CACHE_VERSION: &str = "osm-extract-2";
 
 fn parse(src: Source, read_box: Bbox, cache: &Cache) -> Result<OsmData> {
     Ok(match src {
@@ -429,6 +430,7 @@ impl Materials {
             MatKey::Roof(RoofStyle::Flat, c) => ("roof_flat", c, tx::Kind::RoofFlat),
             MatKey::Facade(FacadeStyle::Shop, c) => ("facade_shop", c, tx::Kind::FacadeShop),
             MatKey::Facade(FacadeStyle::Panel, c) => ("facade_panel", c, tx::Kind::FacadePanel),
+            MatKey::Facade(FacadeStyle::Glass, c) => ("facade_glass", c, tx::Kind::FacadeGlass),
             MatKey::Roof(RoofStyle::Metal, c) => ("roof_metal", c, tx::Kind::RoofMetal),
             MatKey::Roof(RoofStyle::Slate, c) => ("roof_slate", c, tx::Kind::RoofSlate),
         };
@@ -482,6 +484,7 @@ impl Materials {
             RoadMat::Wall => ("barrier_wall", [0.8, 0.74, 0.64], tx::Kind::Concrete),
             RoadMat::Fence => ("barrier_fence", [0.2, 0.21, 0.22], tx::Kind::Concrete),
             RoadMat::Hedge => ("barrier_hedge", [0.16, 0.3, 0.1], tx::Kind::Gravel),
+            RoadMat::Dark => ("tunnel_dark", [0.03, 0.03, 0.035], tx::Kind::Concrete),
         };
         let set = self.texture_set(glb, name, kind);
         let mut desc = tm_export::MaterialDesc::matte(name, [colour[0], colour[1], colour[2], 1.0]);

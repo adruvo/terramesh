@@ -61,6 +61,8 @@ pub enum Kind {
     FacadeStone,
     FacadeShop,
     FacadePanel,
+    /// Glass curtain wall (`building:material=glass`).
+    FacadeGlass,
     RoofTiles,
     RoofFlat,
     RoofMetal,
@@ -77,13 +79,14 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 19] = [
+    pub const ALL: [Kind; 20] = [
         Kind::FacadeResidential,
         Kind::FacadeCommercial,
         Kind::FacadeIndustrial,
         Kind::FacadeStone,
         Kind::FacadeShop,
         Kind::FacadePanel,
+        Kind::FacadeGlass,
         Kind::RoofTiles,
         Kind::RoofFlat,
         Kind::RoofMetal,
@@ -119,7 +122,7 @@ pub struct Cached {
 }
 
 fn cache(kind: Kind) -> &'static OnceLock<Cached> {
-    static CACHE: [OnceLock<Cached>; 19] = [const { OnceLock::new() }; 19];
+    static CACHE: [OnceLock<Cached>; Kind::ALL.len()] = [const { OnceLock::new() }; Kind::ALL.len()];
     &CACHE[Kind::ALL.iter().position(|k| *k == kind).expect("kind is listed")]
 }
 
@@ -217,6 +220,22 @@ pub fn generate(kind: Kind) -> PbrSet {
             transom: Some(0.35),
             sill: true,
             seed: 5,
+        }),
+        Kind::FacadeGlass => facade(&Facade {
+            // Curtain wall: full-height glazing between thin metal mullions and
+            // a spandrel band at each floor.
+            wall_kind: Wall::Plaster,
+            win: (0.02, 0.98, 0.08, 0.97),
+            glass: [0.3, 0.4, 0.47],
+            wall: 0.45,
+            frame: 0.4,
+            surround: 1.0,
+            sash: 2.0,
+            mullion: 3.0,
+            cols: 2,
+            transom: None,
+            sill: false,
+            seed: 6,
         }),
         Kind::RoofTiles => roof_tiles(),
         Kind::RoofFlat => roof_flat(),
@@ -689,14 +708,10 @@ fn asphalt(lanes: bool) -> PbrSet {
             0.9 + fine * 0.06 - wear * 0.04,
         );
         if lanes {
-            // Distance to the lane border at u = 0 (= u = 1).
-            let fx = x as f32 + 0.5;
-            let d = fx.min(SIZE as f32 - fx);
-            let dash = rect(d, y as f32 + 0.5, (-7.0, 6.0, 0.0, 96.0), 1.0);
-            p = p.blend(
-                Px::new([0.92 + fine * 0.03, 0.92 + fine * 0.03, 0.9], 0.002, 0.6),
-                dash,
-            );
+            // Darker wheel tracks at 1/4 and 3/4 of the lane (lines are geometry, ADR 0025).
+            let fx = (x as f32 + 0.5) / SIZE as f32;
+            let track = (1.0 - ((fx - 0.25).abs().min((fx - 0.75).abs()) / 0.08)).clamp(0.0, 1.0);
+            p = p.blend(Px::new([0.31 + fine * 0.05; 3], fine * 0.001, 0.8), track * 0.5);
         }
         p
     });

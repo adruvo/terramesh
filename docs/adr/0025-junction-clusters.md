@@ -1,4 +1,4 @@
-# 0025 - Junction clusters and junctions that follow the slope
+# 0025 - Junction clusters, road markings and mapped street objects
 
 Date: 2026-12-06. Status: accepted.
 
@@ -33,3 +33,39 @@ Same 50 junctions, seed 1 (`docs/screenshots/m24-junction-review.jpg`): #29 and 
 wrong are #2 and #16 (tracks at platforms, unchanged) and #25 (small road paint patches between
 two hulls): 3 of 50 (6 %, was 8 %). Old town fixture 650-680 ms (before 640-650 ms, +3 %); road
 triangles 213170 -> 210886.
+
+## Markings and street objects (M24 part 2)
+
+All of these come only from mapped OSM data; nothing is placed where it is not mapped.
+
+- **Lane lines** are geometry (white strips 12 cm wide, 8 cm over the road), no longer part of the
+  lane texture (it keeps only darker wheel tracks). Drawn when `lanes` is tagged or the road is
+  tertiary or above, unless `lane_markings=no`. Lanes split by `lanes:forward`/`lanes:backward`
+  (default half each); dashed 3 m / 6 m between lanes of one direction; the centre line is
+  dashed, solid with `overtaking=no` and double solid on roads of four or more lanes. Right-hand
+  traffic is assumed (all reference areas are in continental Europe). No edge lines: they are not
+  tagged and many urban streets have none.
+- **Turn arrows** from `turn:lanes` (`:forward`/`:backward` on two-way roads) when the value count
+  matches the lane count: through, left and right (and slight/sharp) shapes, combined per lane,
+  11 to 6 m before the end of the lanes.
+- **Stop lines**: 0.4 m bars across the inbound lanes where a road meets a junction with a
+  `highway=traffic_signals` node within 12 m, and both sides of a signal further than 12 m from
+  any junction (one side on one-way roads).
+- **Kerbs**: `sidewalk:<side>:kerb`, `kerb:<side>` or `kerb` set the kerb height (raised 15 cm,
+  rolled 8, lowered 3, flush 0); untagged kerbs stay raised.
+- **Tunnel portals**: concrete pillars, header and head wall with a dark opening where a road or
+  railway tunnel joins an open way.
+- **Power**: `power=tower` (lattice tower, cross arm at 20 m) and `power=pole` models turned across
+  their line; wires of `power=line` (three conductors) and `power=minor_line` (two) between the
+  supports with 3 % sag.
+- **Bus stops**: a sign at the kerb (or at the platform node); a glass shelter behind it when
+  `shelter=yes`, facing the road.
+- **Buildings**: `building:material=glass|mirror` gets a glass curtain wall facade;
+  `man_made=chimney` nodes become chimneys scaled to their tagged height.
+- The OSM extract cache version is now `osm-extract-2` (more tags kept).
+
+Not done, and why: dormers, roof chimneys and cornices are almost never tagged (adding them
+everywhere would invent detail, which the project avoids); surveyed LoD2 roofs (ADR 0024) already
+carry dormers where the data has them. The courtyard flat-roof rule moves to M25.
+
+Cost: old town 645-665 ms (unchanged), road triangles 210886 -> 216083 (+2.5 %).

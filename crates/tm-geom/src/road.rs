@@ -49,6 +49,8 @@ pub enum RoadMat {
     /// Fences and guard rails (thin metal).
     Fence,
     Hedge,
+    /// The dark inside of a tunnel portal.
+    Dark,
 }
 
 /// A densified line with arc lengths and heights.
@@ -799,6 +801,19 @@ pub fn meshes(
         }
         len
     };
+    // Junction nodes with traffic signals within 12 m get stop lines (ADR 0025).
+    let signals: Vec<Local> = map
+        .points
+        .iter()
+        .filter(|p| p.kind == tm_mapdata::PointKind::TrafficSignals)
+        .map(|p| p.pos)
+        .collect();
+    let signalled: Vec<bool> = net
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(k, n)| radius[k] > 0.0 && signals.iter().any(|s| s.distance(n.pos) < SIGNAL_NODE_M))
+        .collect();
     let pieces: Vec<Vec<(ChunkId, RoadMat, Mesh)>> = net
         .edges
         .par_iter()
@@ -815,6 +830,48 @@ pub fn meshes(
             let t = p.slice(r0, p.length() - r1);
             let hw = e.width / 2.0;
             let mat = surface_mat(e);
+            if e.class.is_vehicular() && !e.tunnel && e.width >= 4.0 && t.length() > 6.0 {
+                // Stop lines across the inbound lanes where the edge meets a signalled junction.
+                let (fwd, back) = lane_split(e);
+                let n = e.lanes.max(1) as f64;
+                let centre = -hw + fwd as f64 * e.width / n;
+                for (end, node) in [(true, e.to), (false, e.from)] {
+                    if !signalled[node as usize] || (!end && back == 0) {
+                        continue;
+                    }
+                    let along = if end { t.length() - 0.6 } else { 0.6 };
+                    // Inbound lanes: right of the way at its end, left of it at its start.
+                    let (c0, c1) = if e.oneway {
+                        (-hw, hw)
+                    } else if end {
+                        (-hw, centre)
+                    } else {
+                        (centre, hw)
+                    };
+                    let (c, h) = t.at(along);
+                    let id = grid.chunk_of(c);
+                    if wanted.contains(&id) {
+                        let mut m = Mesh::default();
+                        stop_bar(&mut m, &t, along, c0, c1, h, grid.origin(id));
+                        v.push((id, RoadMat::Zebra, m));
+                    }
+                }
+            }
+            if mat == RoadMat::Lanes && e.markings.drawn && !e.tunnel && t.length() > 20.0 {
+                // Turn arrows 6 m before the end of each direction's lanes.
+                let mut am = Mesh::default();
+                turn_arrows(&mut am, e, &t);
+                let id = grid.chunk_of(t.at(t.length() / 2.0).0);
+                if !am.positions.is_empty() && wanted.contains(&id) {
+                    let o = grid.origin(id);
+                    for q in am.positions.iter_mut() {
+                        // turn_arrows wrote absolute metres; move to the chunk origin.
+                        q[0] -= o.x as f32;
+                        q[2] += o.y as f32;
+                    }
+                    v.push((id, RoadMat::Zebra, am));
+                }
+            }
             let u1 = if mat == RoadMat::Lanes {
                 e.lanes as f32
             } else {
@@ -830,6 +887,13 @@ pub fn meshes(
                 let v_scale = if mat == RoadMat::Lanes { 8.0 } else { 4.0 };
                 strip(&mut m, &part, hw, -hw, SURFACE_LIFT, (0.0, u1), v_scale, o);
                 v.push((id, mat, m));
+                if mat == RoadMat::Lanes && e.markings.drawn && !e.tunnel {
+                    let mut lm = Mesh::default();
+                    lane_lines(&mut lm, e, &part, o);
+                    if !lm.positions.is_empty() {
+                        v.push((id, RoadMat::Zebra, lm));
+                    }
+                }
                 if e.bridge {
                     let mut c = Mesh::default();
                     let edge = hw + sidewalk_width(e, true).max(sidewalk_width(e, false));
@@ -864,26 +928,26 @@ pub fn meshes(
                             continue;
                         }
                         let (a, b) = if left { (hw + w, hw) } else { (-hw, -hw - w) };
+                        let kerb = if left {
+                            e.markings.kerb_left
+                        } else {
+                            e.markings.kerb_right
+                        }
+                        .unwrap_or(CURB_H);
                         strip(
                             &mut sw,
                             &part,
                             a,
                             b,
-                            SURFACE_LIFT + CURB_H,
+                            SURFACE_LIFT + kerb.max(0.005),
                             (0.0, (w / 2.0) as f32),
                             2.0,
                             o,
                         );
                         let curb = if left { hw } else { -hw };
-                        wall(
-                            &mut sw,
-                            &part,
-                            curb,
-                            SURFACE_LIFT,
-                            SURFACE_LIFT + CURB_H,
-                            !left,
-                            o,
-                        );
+                        if kerb > 0.0 {
+                            wall(&mut sw, &part, curb, SURFACE_LIFT, SURFACE_LIFT + kerb, !left, o);
+                        }
                     }
                     v.push((id, RoadMat::Sidewalk, sw));
                 }
@@ -990,6 +1054,8 @@ pub fn meshes(
     }
     barriers(map, hf, grid, &wanted, &mut out);
     crossings(map, hf, grid, &wanted, &mut out);
+    wires(map, hf, grid, &wanted, &mut out);
+    portals(map, node_h, hf, grid, &wanted, &mut out);
     for list in out.values_mut() {
         list.sort_by_key(|(k, _)| *k);
     }
@@ -1076,7 +1142,8 @@ fn crossings(
         }
     }
     for pt in &map.points {
-        if pt.kind != (PointKind::Crossing { marked: true }) {
+        let signal = pt.kind == PointKind::TrafficSignals;
+        if pt.kind != (PointKind::Crossing { marked: true }) && !signal {
             continue;
         }
         let mut best: Option<(f64, usize, usize)> = None;
@@ -1104,6 +1171,40 @@ fn crossings(
         // 4 m wide band along the road, as long as the carriageway is wide.
         let hw = e.width / 2.0;
         let c = pt.pos;
+        if signal {
+            // Stop lines 3 m before a signal that is not at a junction (ADR 0025):
+            // solid white 0.4 m bars across the carriageway, upstream only on one-way roads.
+            let (first, last) = (e.points[0], e.points[e.points.len() - 1]);
+            if c.distance(first) < SIGNAL_NODE_M || c.distance(last) < SIGNAL_NODE_M {
+                continue;
+            }
+            let sides: &[f64] = if e.oneway { &[-3.0] } else { &[-3.0, 3.0] };
+            for &off in sides {
+                let q = Local::new(c.x + dx * off, c.y + dy * off);
+                let id = grid.chunk_of(q);
+                if !wanted.contains(&id) {
+                    continue;
+                }
+                let o = grid.origin(id);
+                let corner = |along: f64, across: f64| {
+                    let p = Local::new(q.x + dx * along - dy * across, q.y + dy * along + dx * across);
+                    gl(p, hf.sample(p) as f64 + CORRIDOR_SINK + SURFACE_LIFT + 0.08, o)
+                };
+                let (a0, a1, b1, b0) = (
+                    corner(-0.2, hw),
+                    corner(0.2, hw),
+                    corner(0.2, -hw),
+                    corner(-0.2, -hw),
+                );
+                // v = 0.25 is inside the white bar of the zebra texture.
+                let uv = |u: f32| [u, 0.25];
+                let mut m = Mesh::default();
+                m.push_tri([a0, a1, b1], [uv(0.0), uv(0.1), uv(0.1)], [0.0, 1.0, 0.0]);
+                m.push_tri([a0, b1, b0], [uv(0.0), uv(0.1), uv(0.0)], [0.0, 1.0, 0.0]);
+                add(out, id, RoadMat::Zebra, m);
+            }
+            continue;
+        }
         let id = grid.chunk_of(c);
         if !wanted.contains(&id) {
             continue;
@@ -1128,6 +1229,397 @@ fn crossings(
         // u across the bars (one bar plus gap per metre of road), v along the road.
         strip(&mut m, &p, 2.0, -2.0, SURFACE_LIFT + 0.08, (0.0, 1.0), 1.0, o);
         add(out, id, RoadMat::Zebra, m);
+    }
+}
+
+/// A traffic signal this close to a junction node controls it.
+const SIGNAL_NODE_M: f64 = 12.0;
+
+/// A 0.4 m solid bar across the profile at arc length `along`, between lateral
+/// offsets `c0` and `c1` (left positive).
+fn stop_bar(m: &mut Mesh, p: &Profile, along: f64, c0: f64, c1: f64, h: f64, o: Local) {
+    let (a, _) = p.at(along - 0.2);
+    let (b, _) = p.at(along + 0.2);
+    let l = a.distance(b).max(1e-9);
+    let (dx, dy) = ((b.x - a.x) / l, (b.y - a.y) / l);
+    let q = |base: Local, off: f64| {
+        gl(
+            Local::new(base.x - dy * off, base.y + dx * off),
+            h + PAINT_LIFT,
+            o,
+        )
+    };
+    let quad = [q(a, c0), q(b, c0), q(b, c1), q(a, c1)];
+    let uv = [[0.0, 0.25]; 3];
+    m.push_tri([quad[0], quad[1], quad[2]], uv, [0.0, 1.0, 0.0]);
+    m.push_tri([quad[0], quad[2], quad[3]], uv, [0.0, 1.0, 0.0]);
+}
+
+/// Height of painted markings over the road surface.
+const PAINT_LIFT: f64 = SURFACE_LIFT + 0.08;
+/// Lane line width, dash and gap (dashed lines 3 m / 6 m).
+const LINE_HALF_W: f64 = 0.06;
+const DASH_M: f64 = 3.0;
+const GAP_M: f64 = 6.0;
+
+/// Lanes on the right of the way direction (forward) and on the left (backward).
+fn lane_split(e: &RoadEdge) -> (u32, u32) {
+    if e.oneway {
+        return (e.lanes, 0);
+    }
+    let b = e.markings.backward.unwrap_or(e.lanes / 2).min(e.lanes);
+    (e.lanes - b, b)
+}
+
+/// A painted line of half width `hw` at lateral offset `off` (left positive),
+/// between arc lengths `t0` and `t1` of the profile.
+fn paint(m: &mut Mesh, p: &Profile, off: f64, hw: f64, t0: f64, t1: f64, o: Local) {
+    if t1 - t0 < 0.05 {
+        return;
+    }
+    let mut q = p.slice(t0, t1);
+    // Constant v = 0.25 lies inside the white bar of the zebra texture.
+    q.s.iter_mut().for_each(|s| *s = 0.25);
+    strip(m, &q, off + hw, off - hw, PAINT_LIFT, (0.0, 0.1), 1.0, o);
+}
+
+/// Lane lines of one road part (ADR 0025): dashed between lanes of one
+/// direction, the centre line between directions solid with `overtaking=no`
+/// and doubled on roads of four or more lanes. Right-hand traffic.
+fn lane_lines(m: &mut Mesh, e: &RoadEdge, p: &Profile, o: Local) {
+    let n = e.lanes.max(1);
+    if n < 2 {
+        return;
+    }
+    let lw = e.width / n as f64;
+    let hw = e.width / 2.0;
+    let (fwd, back) = lane_split(e);
+    let (t0, t1) = (p.s[0], *p.s.last().unwrap_or(&0.0));
+    let dashed = |m: &mut Mesh, off: f64| {
+        // Dashes keyed to the arc length so they continue across chunks.
+        let mut s = (t0 / (DASH_M + GAP_M)).floor() * (DASH_M + GAP_M);
+        while s < t1 {
+            paint(m, p, off, LINE_HALF_W, s.max(t0), (s + DASH_M).min(t1), o);
+            s += DASH_M + GAP_M;
+        }
+    };
+    for k in 1..n {
+        let off = -hw + k as f64 * lw;
+        if !e.oneway && k == fwd && back > 0 {
+            if n >= 4 {
+                paint(m, p, off - 0.12, LINE_HALF_W, t0, t1, o);
+                paint(m, p, off + 0.12, LINE_HALF_W, t0, t1, o);
+            } else if e.markings.solid_centre {
+                paint(m, p, off, LINE_HALF_W, t0, t1, o);
+            } else {
+                dashed(m, off);
+            }
+        } else {
+            dashed(m, off);
+        }
+    }
+}
+
+/// Arrow outline per turn value in a lane frame: (along, left) metres, the tip
+/// pointing along +x; triangles as point triples.
+fn arrow_tris(turn: &str) -> Vec<[(f64, f64); 3]> {
+    let rect =
+        |a0: f64, a1: f64, c0: f64, c1: f64| [[(a0, c0), (a1, c0), (a1, c1)], [(a0, c0), (a1, c1), (a0, c1)]];
+    let mut out: Vec<[(f64, f64); 3]> = Vec::new();
+    let mut shaft = false;
+    for v in turn.split(';') {
+        match v.trim() {
+            "through" => {
+                shaft = true;
+                out.extend(rect(2.6, 3.6, -0.08, 0.08));
+                out.push([(3.6, -0.3), (5.0, 0.0), (3.6, 0.3)]);
+            }
+            v @ ("left" | "slight_left" | "sharp_left" | "right" | "slight_right" | "sharp_right") => {
+                shaft = true;
+                let s: f64 = if v.ends_with("left") { 1.0 } else { -1.0 };
+                let (c0, c1) = (0.08 * s, 0.55 * s);
+                out.extend(rect(2.2, 2.38, c0.min(c1), c0.max(c1)));
+                out.push([(1.95, c1), (2.29, c1 + 0.6 * s), (2.63, c1)]);
+            }
+            _ => {}
+        }
+    }
+    if shaft {
+        out.extend(rect(0.0, 2.6, -0.08, 0.08));
+    }
+    // Wind every triangle counter-clockwise seen from above (x along, y left).
+    for t in out.iter_mut() {
+        let [a, b, c] = *t;
+        if (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0) < 0.0 {
+            *t = [a, c, b];
+        }
+    }
+    out
+}
+
+/// Turn arrows from `turn:lanes` (ADR 0025), 6 m before the end of the lanes
+/// in each travel direction; positions in absolute metres (glTF axes, origin 0).
+fn turn_arrows(m: &mut Mesh, e: &RoadEdge, p: &Profile) {
+    let n = e.lanes.max(1);
+    let lw = e.width / n as f64;
+    let hw = e.width / 2.0;
+    let (fwd, back) = lane_split(e);
+    let len = p.length();
+    let zero = Local::new(0.0, 0.0);
+    // (turns, lanes, forward?): forward lanes run left to right from the centre to the right kerb.
+    for (turns, count, forward) in [
+        (&e.markings.turn_forward, fwd, true),
+        (&e.markings.turn_backward, back, false),
+    ] {
+        if turns.len() != count as usize || count == 0 {
+            continue;
+        }
+        // Arrow base 11 m from the end it points to, tip 6 m from it.
+        let base_t = if forward { len - 11.0 } else { 11.0 };
+        let (c, h) = p.at(base_t);
+        let (c2, _) = p.at(if forward { base_t + 1.0 } else { base_t - 1.0 });
+        let l = c.distance(c2).max(1e-9);
+        let (dx, dy) = ((c2.x - c.x) / l, (c2.y - c.y) / l);
+        for (k, turn) in turns.iter().enumerate() {
+            // Lane k counted from the left in travel direction; its centre offset
+            // across the road (left of the way positive).
+            let off = if forward {
+                -hw + (fwd as f64 - k as f64 - 0.5) * lw
+            } else {
+                hw - (back as f64 - k as f64 - 0.5) * lw
+            };
+            // Travel-frame left (-dy, dx); lateral position relative to the way's left.
+            let way_left = if forward { (-dy, dx) } else { (dy, -dx) };
+            let centre = Local::new(c.x + way_left.0 * off, c.y + way_left.1 * off);
+            for tri in arrow_tris(turn) {
+                let q = tri.map(|(a, l)| {
+                    let pt = Local::new(centre.x + dx * a - dy * l, centre.y + dy * a + dx * l);
+                    gl(pt, h + PAINT_LIFT, zero)
+                });
+                m.push_tri(q, [[0.0, 0.25]; 3], [0.0, 1.0, 0.0]);
+            }
+        }
+    }
+}
+
+/// Tunnel portals (ADR 0025): a concrete frame with a dark opening where a
+/// mapped road or railway tunnel meets an open way. Only where tunnels are mapped.
+fn portals(
+    map: &MapData,
+    node_h: &[f64],
+    hf: &Heightfield,
+    grid: &ChunkGrid,
+    wanted: &BTreeSet<ChunkId>,
+    out: &mut BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>>,
+) {
+    let net = &map.roads;
+    // (position, unit direction into the tunnel, base height, half width, opening height)
+    type End = (Local, (f64, f64), f64, f64, f64);
+    let mut ends: Vec<End> = Vec::new();
+    let mut open = vec![false; net.nodes.len()];
+    for e in net.edges.iter().filter(|e| !e.tunnel) {
+        open[e.from as usize] = true;
+        open[e.to as usize] = true;
+    }
+    for e in net
+        .edges
+        .iter()
+        .filter(|e| e.tunnel && e.class.is_vehicular() && e.points.len() >= 2)
+    {
+        let half = e.width / 2.0 + sidewalk_width(e, true).max(sidewalk_width(e, false)) + 0.3;
+        for (node, a, b) in [
+            (e.from, e.points[0], e.points[1]),
+            (e.to, e.points[e.points.len() - 1], e.points[e.points.len() - 2]),
+        ] {
+            if open[node as usize] {
+                let l = a.distance(b).max(1e-9);
+                ends.push((
+                    a,
+                    ((b.x - a.x) / l, (b.y - a.y) / l),
+                    node_h[node as usize],
+                    half,
+                    4.8,
+                ));
+            }
+        }
+    }
+    let rails: Vec<&tm_mapdata::Line> = map
+        .lines
+        .iter()
+        .filter(|l| {
+            matches!(
+                l.kind,
+                LineKind::Rail
+                    | LineKind::Tram
+                    | LineKind::LightRail
+                    | LineKind::NarrowGauge
+                    | LineKind::Subway
+            )
+        })
+        .filter(|l| l.points.len() >= 2)
+        .collect();
+    for l in rails.iter().filter(|l| l.tunnel) {
+        let n = l.points.len();
+        for (a, b) in [(l.points[0], l.points[1]), (l.points[n - 1], l.points[n - 2])] {
+            let joins_open = rails.iter().filter(|o| !o.tunnel).any(|o| {
+                [o.points[0], o.points[o.points.len() - 1]]
+                    .iter()
+                    .any(|q| q.distance(a) < 0.5)
+            });
+            if joins_open {
+                let len = a.distance(b).max(1e-9);
+                ends.push((
+                    a,
+                    ((b.x - a.x) / len, (b.y - a.y) / len),
+                    hf.sample(a) as f64,
+                    2.6,
+                    6.2,
+                ));
+            }
+        }
+    }
+    for (c, (dx, dy), h, half, height) in ends {
+        let id = grid.chunk_of(c);
+        if !wanted.contains(&id) {
+            continue;
+        }
+        let o = grid.origin(id);
+        let (mut frame, mut dark) = (Mesh::default(), Mesh::default());
+        // Point at `along` into the tunnel, `left` of its axis, `up` over the base.
+        let at = |along: f64, left: f64, up: f64| {
+            gl(
+                Local::new(c.x + dx * along - dy * left, c.y + dy * along + dx * left),
+                h + up,
+                o,
+            )
+        };
+        let face = |m: &mut Mesh, q: [[f32; 3]; 4], n: [f32; 3]| {
+            let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+            m.push_tri([q[0], q[1], q[2]], [uv[0], uv[1], uv[2]], n);
+            m.push_tri([q[0], q[2], q[3]], [uv[0], uv[2], uv[3]], n);
+        };
+        // Outward normals in glTF axes for the directions along, left and up.
+        let n_along = [dx as f32, 0.0, -dy as f32];
+        let n_left = [-dy as f32, 0.0, -dx as f32];
+        let solid = |m: &mut Mesh, a0: f64, a1: f64, l0: f64, l1: f64, z0: f64, z1: f64| {
+            face(
+                m,
+                [at(a0, l0, z0), at(a0, l1, z0), at(a0, l1, z1), at(a0, l0, z1)],
+                n_along.map(|v| -v),
+            );
+            face(
+                m,
+                [at(a1, l0, z0), at(a1, l1, z0), at(a1, l1, z1), at(a1, l0, z1)],
+                n_along,
+            );
+            face(
+                m,
+                [at(a0, l1, z0), at(a1, l1, z0), at(a1, l1, z1), at(a0, l1, z1)],
+                n_left,
+            );
+            face(
+                m,
+                [at(a0, l0, z0), at(a1, l0, z0), at(a1, l0, z1), at(a0, l0, z1)],
+                n_left.map(|v| -v),
+            );
+            face(
+                m,
+                [at(a0, l0, z1), at(a1, l0, z1), at(a1, l1, z1), at(a0, l1, z1)],
+                [0.0, 1.0, 0.0],
+            );
+        };
+        // Pillars, header and head wall reaching into the slope above.
+        solid(&mut frame, 0.0, 1.2, half, half + 1.5, -0.5, height + 2.5);
+        solid(&mut frame, 0.0, 1.2, -half - 1.5, -half, -0.5, height + 2.5);
+        solid(&mut frame, 0.0, 1.2, -half, half, height, height + 2.5);
+        // Dark opening 1.2 m inside, facing out.
+        face(
+            &mut dark,
+            [
+                at(1.2, -half, -0.3),
+                at(1.2, half, -0.3),
+                at(1.2, half, height),
+                at(1.2, -half, height),
+            ],
+            n_along.map(|v| -v),
+        );
+        add(out, id, RoadMat::Concrete, frame);
+        add(out, id, RoadMat::Dark, dark);
+    }
+}
+
+/// Overhead wires of mapped power lines between their supports (ADR 0025):
+/// three conductors on transmission lines (cross arm tips at +-4.5 m and the
+/// top at +4 m), two on minor lines; each sags 3 % of the span in a parabola.
+fn wires(
+    map: &MapData,
+    hf: &Heightfield,
+    grid: &ChunkGrid,
+    wanted: &BTreeSet<ChunkId>,
+    out: &mut BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>>,
+) {
+    for l in map
+        .lines
+        .iter()
+        .filter(|l| matches!(l.kind, LineKind::PowerLine | LineKind::MinorLine))
+    {
+        let conductors: &[(f64, f64)] = if l.kind == LineKind::PowerLine {
+            &[(-4.5, 0.0), (4.5, 0.0), (0.0, 4.0)]
+        } else {
+            &[(-0.8, 0.0), (0.8, 0.0)]
+        };
+        for w in l.points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let span = a.distance(b);
+            if span < 1.0 || span > 800.0 {
+                continue;
+            }
+            let (dx, dy) = ((b.x - a.x) / span, (b.y - a.y) / span);
+            let (ha, hb) = (hf.sample(a) as f64 + l.size, hf.sample(b) as f64 + l.size);
+            let steps = (span / 10.0).ceil().max(2.0) as usize;
+            for &(side, up) in conductors {
+                let pts: Vec<(Local, f64)> = (0..=steps)
+                    .map(|k| {
+                        let f = k as f64 / steps as f64;
+                        let p = Local::new(
+                            a.x + (b.x - a.x) * f - dy * side,
+                            a.y + (b.y - a.y) * f + dx * side,
+                        );
+                        let sag = 4.0 * 0.03 * span * f * (1.0 - f);
+                        (p, ha + (hb - ha) * f + up - sag)
+                    })
+                    .collect();
+                for s in pts.windows(2) {
+                    let ((p0, h0), (p1, h1)) = (s[0], s[1]);
+                    let mid = Local::new((p0.x + p1.x) / 2.0, (p0.y + p1.y) / 2.0);
+                    let id = grid.chunk_of(mid);
+                    if !wanted.contains(&id) {
+                        continue;
+                    }
+                    let o = grid.origin(id);
+                    // A thin cross-shaped ribbon (3 cm), visible from every side.
+                    let r = 0.015;
+                    let mut m = Mesh::default();
+                    for (ox, oy, oz) in [(-dy * r, dx * r, 0.0), (0.0, 0.0, r)] {
+                        let q = |p: Local, h: f64, sgn: f64| {
+                            gl(Local::new(p.x + ox * sgn, p.y + oy * sgn), h + oz * sgn, o)
+                        };
+                        let quad = [q(p0, h0, -1.0), q(p1, h1, -1.0), q(p1, h1, 1.0), q(p0, h0, 1.0)];
+                        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+                        let nrm = if oz == 0.0 {
+                            [0.0, 1.0, 0.0]
+                        } else {
+                            [dy as f32, 0.0, dx as f32]
+                        };
+                        for n in [nrm, nrm.map(|c| -c)] {
+                            m.push_tri([quad[0], quad[1], quad[2]], [uv[0], uv[1], uv[2]], n);
+                            m.push_tri([quad[0], quad[2], quad[3]], [uv[0], uv[2], uv[3]], n);
+                        }
+                    }
+                    add(out, id, RoadMat::Fence, m);
+                }
+            }
+        }
     }
 }
 

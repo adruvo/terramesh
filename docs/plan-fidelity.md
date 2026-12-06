@@ -54,16 +54,18 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - Done 2026-12-06 (2): HRL Dominant Leaf Type through CDSE S3 (SigV4 headers, LZW COGs, LAEA), Vienna tree register adapter (genus, classes, replaces OSM trees within 3 m). ForestPaths genus map left out (zip archives only), more registers and per-genus models are follow-ups.
 - Done when: tree position and height error vs the Vienna register measured and improved against M19; crown widths vary with the data.
 
-## M24 - Streets as mapped (M15 leftovers) - in progress
+## M24 - Streets as mapped (M15 leftovers) - done 2026-12-06
 
 - Lane lines from `lanes`, `lanes:forward/backward`, stop lines at signals, turn arrows from `turn:lanes`, raised kerbs from `kerb`/`sidewalk`.
 - Dual carriageway merge, junction review cases #29 and #43, tunnel portals.
 - Power lines and towers, bus stops and shelters, street lamps already; all only where mapped.
 - Done 2026-12-06 (1): junction clusters merge dual carriageway halves, hulls follow the slope, terrain conformed under them, joining paths stop at the hull (ADR 0025). Review: #29 and #43 fixed, 3 of 50 wrong (#2, #16 tracks at platforms; #25).
+- Done 2026-12-06 (2): lane lines, centre lines, turn arrows, stop lines, kerb heights from tags, tunnel portals, power towers, poles and wires, bus stops and shelters, glass curtain walls, mapped chimneys (ADR 0025). Screenshots `docs/screenshots/m24-*`. Dormers, roof chimneys and cornices are not tagged in practice and stay out (no invented detail); the courtyard flat-roof rule moves to M25.
 - Done when: the 50-junction review passes with the two open cases fixed; markings visible in the fixtures.
 
 ## M25 - Land and water (M13 and M16 leftovers)
 
+- From M24: the courtyard flat-roof rule (buildings with inner courtyards and no `roof:shape`).
 - fiboa field parcels with crop type (CC0/CC BY sets only) for real field borders and crop textures.
 - Small Woody Features (hedgerows) when an anonymous route is confirmed.
 - Coastline robustness for gaps inside the area; water depth tint, optional transparency per profile, shore line.

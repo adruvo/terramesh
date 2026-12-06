@@ -10,6 +10,9 @@ follow [Semantic Versioning](https://semver.org/).
   (lidar), trees (city register) and roof colours (orthophoto), `docs/fidelity.md` (ADR 0020).
 - `--surface-model`: measured building heights from a local lidar surface model (UTM, ETRS89-TM,
   S-JTSK Krovak), ADR 0021.
+- Road markings from OSM tags: lane and centre lines, turn arrows from `turn:lanes`, stop lines
+  at traffic signals, kerb heights; tunnel portals; power towers, poles and wires; bus stops and
+  shelters; glass curtain walls; mapped chimneys (ADR 0025).
 - Junctions: dual carriageway halves merge into one junction, junctions follow the slope and
   the terrain under them, paths stop at the junction edge (ADR 0025).
 - Real buildings from open LoD2 data where available (Netherlands 3DBAG, Bavaria, Switzerland):

@@ -64,6 +64,14 @@ const KEYS: &[&str] = &[
     "denotation",
     "usage",
     "gauge",
+    "turn:",
+    "overtaking",
+    "lane_markings",
+    "kerb",
+    "kerb:",
+    "shelter",
+    "bus",
+    "public_transport",
 ];
 
 /// True when a tag key is needed by Terramesh.
