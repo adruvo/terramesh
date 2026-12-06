@@ -70,3 +70,4 @@ with 0 on success; errors go to stderr.
 | `TERRAMESH_BIN` | Used by the desktop app and the Godot plugin to find the CLI |
 | `TERRAMESH_CONFIG_DIR` | Settings folder of the desktop app |
 | `RUST_LOG` | Log filter, for example `terramesh=debug` |
+| `CDSE_S3_ACCESS_KEY`, `CDSE_S3_SECRET_KEY` | Optional S3 keys of a free Copernicus Data Space account (dataspace.copernicus.eu, S3 credentials): turns on the leaf type of measured trees (ADR 0023) |

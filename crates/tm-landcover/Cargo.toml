@@ -14,6 +14,9 @@ tm-cache.workspace = true
 flate2.workspace = true
 rayon.workspace = true
 zune-jpeg.workspace = true
+sha2.workspace = true
+weezl.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

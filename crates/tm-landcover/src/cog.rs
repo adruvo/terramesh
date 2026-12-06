@@ -1,7 +1,8 @@
 //! Reading windows of a cloud-optimised GeoTIFF over HTTP range requests:
 //! the header once, then only the internal tiles a window touches, each
 //! cached as its own file. Supports what the datasets we use need: classic
-//! little-endian TIFF, tiled, 8-bit single band, no or deflate compression.
+//! little-endian TIFF, tiled, 8-bit single band, no, deflate or LZW compression,
+//! optionally with the horizontal predictor.
 
 use std::io::Read;
 use std::time::Duration;
@@ -12,8 +13,12 @@ use crate::{LandcoverError, Result};
 
 const HEADER_BYTES: u64 = 1 << 17;
 
+/// Makes the extra headers of one request (e.g. a fresh signature).
+pub type Signer = std::sync::Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
+
 pub struct Cog {
     url: String,
+    signer: Option<Signer>,
     key: String,
     ttl: Duration,
     pub width: usize,
@@ -22,7 +27,10 @@ pub struct Cog {
     tile_h: usize,
     offsets: Vec<u64>,
     counts: Vec<u64>,
-    deflate: bool,
+    /// TIFF compression code: 1 none, 5 LZW, 8 deflate.
+    compression: u32,
+    /// Horizontal differencing (TIFF predictor 2).
+    predictor: bool,
 }
 
 fn u16_at(b: &[u8], o: usize) -> Option<u16> {
@@ -40,13 +48,25 @@ fn bad(msg: &str) -> LandcoverError {
 impl Cog {
     /// Read the header of `url`; downloads are cached under `key/`.
     pub fn open(cache: &Cache, url: &str, key: &str, ttl: Duration) -> Result<Self> {
-        let head = cache.fetch_range(url, 0, HEADER_BYTES, &format!("{key}/header.bin"), ttl)?;
+        Self::open_signed(cache, url, key, ttl, None)
+    }
+
+    /// [`Cog::open`] with request headers from `signer` on every download.
+    pub fn open_signed(
+        cache: &Cache,
+        url: &str,
+        key: &str,
+        ttl: Duration,
+        signer: Option<Signer>,
+    ) -> Result<Self> {
+        let hdr = || signer.as_ref().map(|s| s()).unwrap_or_default();
+        let head = cache.fetch_range_with(url, 0, HEADER_BYTES, &format!("{key}/header.bin"), ttl, &hdr())?;
         if head.get(..4) != Some(&[73, 73, 42, 0]) {
             return Err(bad("not a little-endian classic TIFF"));
         }
         let ifd = u32_at(&head, 4).ok_or_else(|| bad("short header"))? as usize;
         let n = u16_at(&head, ifd).ok_or_else(|| bad("short header"))? as usize;
-        let (mut w, mut h, mut tw, mut th, mut comp, mut bits, mut spp) = (0, 0, 0, 0, 1, 8, 1);
+        let (mut w, mut h, mut tw, mut th, mut comp, mut bits, mut spp, mut pred) = (0, 0, 0, 0, 1, 8, 1, 1);
         let mut arrays: [(u64, usize, u16); 2] = [(0, 0, 0); 2];
         for k in 0..n {
             let e = ifd + 2 + 12 * k;
@@ -65,6 +85,7 @@ impl Cog {
                 257 => h = val as usize,
                 258 => bits = val,
                 259 => comp = val,
+                317 => pred = val,
                 277 => spp = val,
                 322 => tw = val as usize,
                 323 => th = val as usize,
@@ -73,9 +94,10 @@ impl Cog {
                 _ => {}
             }
         }
-        if tw == 0 || th == 0 || bits != 8 || spp != 1 || !(comp == 1 || comp == 8) {
+        if tw == 0 || th == 0 || bits != 8 || spp != 1 || !matches!(comp, 1 | 5 | 8) || !matches!(pred, 1 | 2)
+        {
             return Err(bad(
-                "unsupported layout (need tiled 8-bit single band, deflate or none)",
+                "unsupported layout (need tiled 8-bit single band, none, LZW or deflate)",
             ));
         }
         let read_array = |(off, count, ty): (u64, usize, u16), name: &str| -> Result<Vec<u64>> {
@@ -85,7 +107,14 @@ impl Cog {
             } else if off + (count * size) as u64 <= head.len() as u64 {
                 head[off as usize..off as usize + count * size].to_vec()
             } else {
-                cache.fetch_range(url, off, (count * size) as u64, &format!("{key}/{name}.bin"), ttl)?
+                cache.fetch_range_with(
+                    url,
+                    off,
+                    (count * size) as u64,
+                    &format!("{key}/{name}.bin"),
+                    ttl,
+                    &hdr(),
+                )?
             };
             Ok(bytes
                 .chunks_exact(size)
@@ -102,6 +131,7 @@ impl Cog {
         let counts = read_array(arrays[1], "counts")?;
         Ok(Self {
             url: url.to_string(),
+            signer,
             key: key.to_string(),
             ttl,
             width: w,
@@ -110,7 +140,8 @@ impl Cog {
             tile_h: th,
             offsets,
             counts,
-            deflate: comp == 8,
+            compression: comp,
+            predictor: pred == 2,
         })
     }
 
@@ -122,15 +153,36 @@ impl Cog {
         if len == 0 {
             return Ok(vec![0; n]);
         }
-        let raw = cache.fetch_range(&self.url, off, len, &format!("{}/t{i}.bin", self.key), self.ttl)?;
-        if !self.deflate {
-            return Ok(raw);
-        }
-        let mut out = Vec::with_capacity(n);
-        flate2::read::ZlibDecoder::new(&raw[..])
-            .read_to_end(&mut out)
-            .map_err(|e| bad(&format!("deflate: {e}")))?;
+        let hdr = self.signer.as_ref().map(|s| s()).unwrap_or_default();
+        let raw = cache.fetch_range_with(
+            &self.url,
+            off,
+            len,
+            &format!("{}/t{i}.bin", self.key),
+            self.ttl,
+            &hdr,
+        )?;
+        let mut out = match self.compression {
+            8 => {
+                let mut out = Vec::with_capacity(n);
+                flate2::read::ZlibDecoder::new(&raw[..])
+                    .read_to_end(&mut out)
+                    .map_err(|e| bad(&format!("deflate: {e}")))?;
+                out
+            }
+            5 => weezl::decode::Decoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8)
+                .decode(&raw)
+                .map_err(|e| bad(&format!("lzw: {e}")))?,
+            _ => raw,
+        };
         out.resize(n, 0);
+        if self.predictor {
+            for row in out.chunks_mut(self.tile_w) {
+                for x in 1..row.len() {
+                    row[x] = row[x].wrapping_add(row[x - 1]);
+                }
+            }
+        }
         Ok(out)
     }
 

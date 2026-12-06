@@ -863,15 +863,31 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     if settings.vegetation {
                         // Measured trees (canopy height model), unless the input is a local
                         // file set (fixtures, offline use) or the data cannot be reached.
-                        let canopy: Vec<(Local, f32, f32)> = if args.canopy && args.dem.is_empty() {
+                        let canopy: Vec<tm_geom::vegetation::MeasuredTree> = if args.canopy && args.dem.is_empty() {
                             match tm_landcover::canopy::trees(cache, &bbox.buffered(settings.buffer_m)) {
                                 Ok(t) => {
                                     if !t.is_empty() {
                                         credits.add(tm_landcover::canopy::credit());
                                     }
+                                    // Leaf type per tree from the Copernicus HRL when keys are set (ADR 0023).
+                                    let leaf = tm_landcover::s3::Credentials::cdse_from_env().and_then(|c| {
+                                        match tm_landcover::leaftype::leaf_types(cache, &bbox.buffered(settings.buffer_m), &c) {
+                                            Ok(l) => Some(l),
+                                            Err(e) => {
+                                                tracing::warn!(error = %e, "leaf type layer unavailable");
+                                                None
+                                            }
+                                        }
+                                    });
+                                    if leaf.is_some() && !t.is_empty() {
+                                        credits.add(tm_landcover::leaftype::credit());
+                                    }
                                     t.iter()
-                                        .map(|t| {
-                                            (projection.forward(tm_core::LatLon { lat: t.lat, lon: t.lon }), t.height, t.crown)
+                                        .map(|t| tm_geom::vegetation::MeasuredTree {
+                                            pos: projection.forward(tm_core::LatLon { lat: t.lat, lon: t.lon }),
+                                            height: t.height,
+                                            crown: t.crown,
+                                            conifer: leaf.as_ref().and_then(|l| l.at(t.lon, t.lat)).map(|l| l == tm_landcover::leaftype::Leaf::Coniferous),
                                         })
                                         .collect()
                                 }
@@ -884,7 +900,34 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             Vec::new()
                         };
                         tracing::debug!(ms = t0.elapsed().as_millis() as u64, trees = canopy.len(), "canopy trees");
-                        instances = tm_geom::vegetation::place(m, &g, &h, &canopy);
+                        // Surveyed city trees where a register covers the area (ADR 0023).
+                        let register: Vec<tm_geom::vegetation::RegisterTree> = if args.dem.is_empty() {
+                            match tm_landcover::registry::trees(cache, &bbox.buffered(settings.buffer_m)) {
+                                Ok(r) => {
+                                    if !r.is_empty() {
+                                        for c in tm_landcover::registry::credits(&bbox) {
+                                            credits.add(c);
+                                        }
+                                    }
+                                    r.into_iter()
+                                        .map(|t| tm_geom::vegetation::RegisterTree {
+                                            pos: projection.forward(tm_core::LatLon { lat: t.lat, lon: t.lon }),
+                                            genus: t.genus,
+                                            height: t.height,
+                                            crown: t.crown,
+                                        })
+                                        .collect()
+                                }
+                                Err(e) => {
+                                    tracing::warn!(error = %e, "tree register unavailable");
+                                    Vec::new()
+                                }
+                            }
+                        } else {
+                            Vec::new()
+                        };
+                        tracing::debug!(trees = register.len(), "register trees");
+                        instances = tm_geom::vegetation::place(m, &g, &h, &canopy, &register);
                     }
                     tracing::debug!(ms = t0.elapsed().as_millis() as u64, "vegetation placed");
                     ground_grid = Some(g);

@@ -10,6 +10,10 @@ follow [Semantic Versioning](https://semver.org/).
   (lidar), trees (city register) and roof colours (orthophoto), `docs/fidelity.md` (ADR 0020).
 - `--surface-model`: measured building heights from a local lidar surface model (UTM, ETRS89-TM,
   S-JTSK Krovak), ADR 0021.
+- Leaf type of measured trees from the Copernicus HRL Dominant Leaf Type when free CDSE S3 keys
+  are set (`CDSE_S3_ACCESS_KEY`, `CDSE_S3_SECRET_KEY`).
+- City tree registers (first: Vienna): surveyed positions, genus, height and crown classes.
+- COG reader: LZW and the horizontal predictor.
 - Tree crowns as wide as measured (crown segmentation of the canopy model); mapped trees take
   the measured crown and, when untagged, the measured height; `instances.json` adds `crown`.
 - Roof colours measured from open orthophotos (SK, CZ, AT, CH, NL, FR, ES), `--colours`, ADR 0022.

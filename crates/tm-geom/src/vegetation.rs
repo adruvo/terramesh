@@ -38,6 +38,28 @@ pub enum Kind {
     Bollard,
 }
 
+/// A tree measured in a canopy height model.
+#[derive(Debug, Clone, Copy)]
+pub struct MeasuredTree {
+    pub pos: Local,
+    /// Height of the crown top, metres.
+    pub height: f32,
+    /// Crown diameter, metres (0 = not measured).
+    pub crown: f32,
+    /// Measured leaf type: Some(true) coniferous, Some(false) broadleaf.
+    pub conifer: Option<bool>,
+}
+
+/// A surveyed tree from a city register.
+#[derive(Debug, Clone)]
+pub struct RegisterTree {
+    pub pos: Local,
+    pub genus: Option<String>,
+    /// Height and crown diameter classes, metres (from, to).
+    pub height: Option<(f32, f32)>,
+    pub crown: Option<(f32, f32)>,
+}
+
 impl Instance {
     /// Height of the placed model, metres (top of the crown for trees).
     pub fn height(&self) -> f64 {
@@ -208,7 +230,8 @@ pub fn place(
     map: &MapData,
     ground: &GroundGrid,
     hf: &Heightfield,
-    canopy: &[(Local, f32, f32)],
+    canopy: &[MeasuredTree],
+    register: &[RegisterTree],
 ) -> Vec<Instance> {
     // Zones on a 2 m raster over the ground grid's extent.
     let gs = &ground.spec;
@@ -323,46 +346,67 @@ pub fn place(
         let roof_at = |p: Local| grid_cell(&zspec, p).is_some_and(|(ix, iy)| roofs[iy * zspec.nx + ix]);
         out = canopy
             .par_iter()
-            .filter_map(|&(p, height, crown)| {
-                if roof_at(p) {
-                    return None;
-                }
-                let g = ground_at(ground, p)?;
-                if matches!(g, Ground::Water | Ground::Asphalt | Ground::Rail) {
-                    return None;
-                }
-                let h = hash3((p.x * 10.0) as i64, (p.y * 10.0) as i64, 5);
-                let z = zone_at(p);
-                let kind = if height < 4.0 && z != Zone::Conifer {
-                    Kind::Bush
-                } else {
-                    match z {
-                        Zone::Conifer => Kind::Conifer,
-                        Zone::Mixed if unit(h, 0) < 0.45 => Kind::Conifer,
-                        _ => Kind::Broadleaf,
+            .filter_map(
+                |&MeasuredTree {
+                     pos: p,
+                     height,
+                     crown,
+                     conifer,
+                 }| {
+                    if roof_at(p) {
+                        return None;
                     }
-                };
-                let variant = pos_variant(p.x, p.y);
-                Some(Instance {
-                    kind,
-                    x: p.x,
-                    y: p.y,
-                    z: hf.sample(p) as f64,
-                    yaw: unit(h, 1) * std::f64::consts::TAU,
-                    scale: (f64::from(height) / model_height(kind, variant)).clamp(0.25, 4.0),
-                    crown: crown_factor(kind, variant, f64::from(height), f64::from(crown)),
-                    source: tm_mapdata::Provenance::Measured,
-                    variant,
-                })
-            })
+                    let g = ground_at(ground, p)?;
+                    if matches!(g, Ground::Water | Ground::Asphalt | Ground::Rail) {
+                        return None;
+                    }
+                    let h = hash3((p.x * 10.0) as i64, (p.y * 10.0) as i64, 5);
+                    let z = zone_at(p);
+                    // Measured leaf type (HRL) first, then the mapped forest's leaf_type.
+                    let kind = match conifer {
+                        Some(true) => Kind::Conifer,
+                        Some(false) if height < 4.0 => Kind::Bush,
+                        Some(false) => Kind::Broadleaf,
+                        None if height < 4.0 && z != Zone::Conifer => Kind::Bush,
+                        None => match z {
+                            Zone::Conifer => Kind::Conifer,
+                            Zone::Mixed if unit(h, 0) < 0.45 => Kind::Conifer,
+                            _ => Kind::Broadleaf,
+                        },
+                    };
+                    let variant = pos_variant(p.x, p.y);
+                    Some(Instance {
+                        kind,
+                        x: p.x,
+                        y: p.y,
+                        z: hf.sample(p) as f64,
+                        yaw: unit(h, 1) * std::f64::consts::TAU,
+                        scale: (f64::from(height) / model_height(kind, variant)).clamp(0.25, 4.0),
+                        crown: crown_factor(kind, variant, f64::from(height), f64::from(crown)),
+                        source: tm_mapdata::Provenance::Measured,
+                        variant,
+                    })
+                },
+            )
             .collect();
     }
     let canopy_trees = out.len();
+
+    // A register tree replaces a mapped tree within 3 m: the register is surveyed.
+    let reg_cells: std::collections::HashSet<(i64, i64)> = register
+        .iter()
+        .map(|r| ((r.pos.x / 3.0).floor() as i64, (r.pos.y / 3.0).floor() as i64))
+        .collect();
+    let near_register = |p: Local| {
+        let (cx, cy) = ((p.x / 3.0).floor() as i64, (p.y / 3.0).floor() as i64);
+        (-1..=1).any(|dx| (-1..=1).any(|dy| reg_cells.contains(&(cx + dx, cy + dy))))
+    };
 
     // Mapped single trees, tree rows, street furniture.
     for pt in &map.points {
         let mut variant = pos_variant(pt.pos.x, pt.pos.y);
         let kind = match &pt.kind {
+            PointKind::Tree { .. } if near_register(pt.pos) => continue,
             PointKind::Tree { leaf_type, genus } => match species(genus.as_deref(), leaf_type.as_deref()) {
                 Some((k, v)) => {
                     if genus.is_some() {
@@ -438,6 +482,29 @@ pub fn place(
             carry = t - len;
         }
     }
+    // Register trees: genus from the survey, size from the canopy model when a crown
+    // is detected there (clamped to the surveyed classes), else the class middle.
+    let mut reg_classes = Vec::new();
+    for r in register {
+        if ground_at(ground, r.pos).is_none() {
+            continue;
+        }
+        let (kind, variant) =
+            species(r.genus.as_deref(), None).unwrap_or((Kind::Broadleaf, pos_variant(r.pos.x, r.pos.y)));
+        let h = hash3((r.pos.x * 10.0) as i64, (r.pos.y * 10.0) as i64, 7);
+        out.push(Instance {
+            kind,
+            x: r.pos.x,
+            y: r.pos.y,
+            z: hf.sample(r.pos) as f64,
+            yaw: unit(h, 1) * std::f64::consts::TAU,
+            scale: 0.75 + 0.3 * unit(h, 0),
+            crown: 1.0,
+            source: tm_mapdata::Provenance::Mapped,
+            variant,
+        });
+        reg_classes.push((r.height, r.crown));
+    }
     if measured {
         // A mapped tree replaces the measured crown it stands in and takes over
         // its measured crown width, and its height unless the height is tagged.
@@ -485,6 +552,30 @@ pub fn place(
             let (cx, cy) = cell(i.x, i.y);
             !(-1..=1).any(|dx| (-1..=1).any(|dy| taken.contains(&(cx + dx, cy + dy))))
         });
+    }
+    // Keep register trees inside their surveyed classes (they are the last
+    // instances: the retain above only drops canopy trees, which come first).
+    let first_reg = out.len() - reg_classes.len();
+    for (i, (hc, cc)) in out[first_reg..].iter_mut().zip(&reg_classes) {
+        let mid = |c: (f32, f32)| f64::from(c.0 + c.1) / 2.0;
+        let measured_tree = i.source == tm_mapdata::Provenance::Measured;
+        let width = i.crown_width();
+        if let Some(c) = *hc {
+            let target = if measured_tree {
+                i.height().clamp(f64::from(c.0).max(1.0), f64::from(c.1))
+            } else {
+                i.source = tm_mapdata::Provenance::Tagged;
+                mid(c).max(1.5)
+            };
+            i.scale = (target / model_height(i.kind, i.variant)).clamp(0.25, 4.0);
+        }
+        let r = model_radius(i.kind, i.variant) * i.scale;
+        let width = match *cc {
+            Some(c) if measured_tree => width.clamp(f64::from(c.0).max(1.0), f64::from(c.1)),
+            Some(c) => mid(c).max(1.0),
+            None => width,
+        };
+        i.crown = (width / 2.0 / r).clamp(0.5, 2.0);
     }
     out.sort_by(|a, b| {
         a.y.total_cmp(&b.y)

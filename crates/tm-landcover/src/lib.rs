@@ -5,7 +5,10 @@
 
 pub mod canopy;
 pub mod cog;
+pub mod leaftype;
 pub mod ortho;
+pub mod registry;
+pub mod s3;
 pub mod worldcover;
 
 #[derive(Debug, thiserror::Error)]

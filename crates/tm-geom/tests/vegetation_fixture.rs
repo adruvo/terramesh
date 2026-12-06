@@ -41,8 +41,8 @@ fn trees_avoid_roads_buildings_and_water() {
     };
     let g = classify(&m, spec, &|_| None);
     let hf = Heightfield::new(origin, 2.0, spec.nx / 2 + 1, spec.ny / 2 + 1, 0.0);
-    let a = place(&m, &g, &hf, &[]);
-    let b = place(&m, &g, &hf, &[]);
+    let a = place(&m, &g, &hf, &[], &[]);
+    let b = place(&m, &g, &hf, &[], &[]);
     assert_eq!(a, b, "placement differs between runs");
     let trees: Vec<_> = a
         .iter()

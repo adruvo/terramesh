@@ -53,6 +53,20 @@ tree height scaled the model by height / 12 m instead of the model's own height,
 came out 10-40 % too low (in class 33.8 % -> 36.8 %). The remaining error is between OSM `height`
 and the register; M23 (register adapter, crown width) targets it.
 
+### After M23 (2026-12-06)
+
+| | Baseline | Crowns measured | With the Vienna register |
+|---|---|---|---|
+| Found within 3 m | 83.9 % | 83.9 % | 100 % |
+| Height bias / MAE | +0.73 / 4.20 m | +0.84 / 4.15 m | -0.27 / 1.02 m |
+| Height inside class | 36.8 % | 36.4 % | 99.8 % |
+| Crown bias / MAE | +1.02 / 3.62 m (model proportions) | -0.01 / 3.56 m | -0.08 / 0.72 m |
+| Crown inside class | 28.2 % | 29.4 % | 96.7 % |
+
+The register column is circular (reference = source): it shows the adapter keeps positions and
+classes, not independent accuracy. Elsewhere the "crowns measured" column applies. Leaf type
+(HRL, 10 m) cannot be scored here: street trees are below its resolution.
+
 ## Roof colour vs orthophoto (baseline 2026-12-06)
 
 Reference: basemap.at orthophoto, zoom 19 (about 0.3 m, CC BY 4.0); same Vienna area.

@@ -182,29 +182,47 @@ impl Cache {
         rel: &str,
         ttl: Duration,
     ) -> Result<Vec<u8>, CacheError> {
+        self.fetch_range_with(url, start, len, rel, ttl, &[])
+    }
+
+    /// [`Cache::fetch_range`] with extra request headers (e.g. a signature).
+    /// Errors name the URL without its query, which may hold credentials.
+    pub fn fetch_range_with(
+        &self,
+        url: &str,
+        start: u64,
+        len: u64,
+        rel: &str,
+        ttl: Duration,
+        headers: &[(String, String)],
+    ) -> Result<Vec<u8>, CacheError> {
+        let shown = url.split('?').next().unwrap_or(url);
         let dest = self.root.join(rel);
         if fresh(&dest, ttl) {
             return fs::read(&dest).map_err(io_err(&dest));
         }
         let neg = dest.with_extension("404");
         if fresh(&neg, ttl) {
-            return Err(CacheError::NotFound(url.to_string()));
+            return Err(CacheError::NotFound(shown.to_string()));
         }
         if let Some(dir) = dest.parent() {
             fs::create_dir_all(dir).map_err(io_err(dir))?;
         }
-        let req = ureq::get(url)
+        let mut req = ureq::get(url)
             .header("User-Agent", user_agent())
             .header("Range", format!("bytes={start}-{}", start + len.max(1) - 1));
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
         let resp = match req.call() {
             Ok(r) => r,
             Err(ureq::Error::StatusCode(404)) => {
                 fs::write(&neg, b"404").map_err(io_err(&neg))?;
-                return Err(CacheError::NotFound(url.to_string()));
+                return Err(CacheError::NotFound(shown.to_string()));
             }
             Err(e) => {
                 return Err(CacheError::Download {
-                    url: url.into(),
+                    url: shown.into(),
                     message: e.to_string(),
                 });
             }
@@ -215,7 +233,7 @@ impl Cache {
             .into_reader()
             .read_to_end(&mut body)
             .map_err(|e| CacheError::Download {
-                url: url.into(),
+                url: shown.into(),
                 message: e.to_string(),
             })?;
         if whole {
