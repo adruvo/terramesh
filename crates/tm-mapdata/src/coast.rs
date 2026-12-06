@@ -113,7 +113,7 @@ fn on_boundary(rect: &Rect<f64>, p: Coord<f64>) -> Coord<f64> {
 type Runs = (Vec<Vec<Coord<f64>>>, Vec<Vec<Coord<f64>>>);
 
 fn pieces(chains: &[Vec<i64>], osm: &OsmData, proj: &Projection, rect: &Rect<f64>) -> Runs {
-    let (mut runs, mut rings) = (Vec::new(), Vec::new());
+    let (mut open, mut rings) = (Vec::new(), Vec::new());
     for c in chains {
         let closed = c.len() >= 4 && c.first() == c.last();
         let mut cur: Vec<Coord<f64>> = Vec::new();
@@ -159,18 +159,74 @@ fn pieces(chains: &[Vec<i64>], osm: &OsmData, proj: &Projection, rect: &Rect<f64
             let first = parts.remove(0);
             parts.last_mut().unwrap().extend(first.into_iter().skip(1));
         }
-        for mut p in parts {
-            let (s, e) = (on_boundary(rect, p[0]), on_boundary(rect, *p.last().unwrap()));
-            if s != p[0] {
-                p.insert(0, s);
-            }
-            if e != *p.last().unwrap() {
-                p.push(e);
-            }
-            runs.push(p);
+        open.extend(parts);
+    }
+    let (open, closed) = bridge_gaps(open, rect);
+    rings.extend(closed);
+    let mut runs = Vec::new();
+    for mut p in open {
+        let (s, e) = (on_boundary(rect, p[0]), on_boundary(rect, *p.last().unwrap()));
+        if s != p[0] {
+            p.insert(0, s);
         }
+        if e != *p.last().unwrap() {
+            p.push(e);
+        }
+        runs.push(p);
     }
     (runs, rings)
+}
+
+/// Longest gap inside the area that is bridged between two coastline pieces.
+const GAP_M: f64 = 1000.0;
+
+fn interior(rect: &Rect<f64>, p: Coord<f64>) -> bool {
+    let (a, b) = (rect.min(), rect.max());
+    [p.x - a.x, b.x - p.x, p.y - a.y, b.y - p.y]
+        .iter()
+        .all(|d| *d > 1.0)
+}
+
+/// Join pieces that end inside the area (a missing or broken coastline way) to
+/// the nearest piece starting inside it within [`GAP_M`], keeping the direction
+/// (land left). A piece that comes back to its own start is a closed ring.
+/// Without this an inner end would be pulled to the area's edge and flood land.
+fn bridge_gaps(mut parts: Vec<Vec<Coord<f64>>>, rect: &Rect<f64>) -> Runs {
+    let mut rings = Vec::new();
+    loop {
+        // The globally closest (end, start) pair of interior ends, so the result
+        // does not depend on the piece order.
+        let mut best: Option<(f64, usize, usize)> = None;
+        for (i, a) in parts.iter().enumerate() {
+            let e = *a.last().unwrap();
+            if !interior(rect, e) {
+                continue;
+            }
+            for (j, b) in parts.iter().enumerate() {
+                let s = b[0];
+                if !interior(rect, s) {
+                    continue;
+                }
+                let d = (s.x - e.x).hypot(s.y - e.y);
+                if d <= GAP_M && best.is_none_or(|(bd, ..)| d < bd) {
+                    best = Some((d, i, j));
+                }
+            }
+        }
+        let Some((_, i, j)) = best else { break };
+        if i == j {
+            let mut r = parts.swap_remove(i);
+            r.push(r[0]);
+            if r.len() >= 4 {
+                rings.push(r);
+            }
+            continue;
+        }
+        let b = parts[j].clone();
+        parts[i].extend(b);
+        parts.swap_remove(j);
+    }
+    (parts, rings)
 }
 
 /// Clockwise position along the rectangle's boundary, from the top-left corner.
@@ -259,6 +315,36 @@ mod tests {
         use geo::Contains;
         assert!(sea[0].contains(&geo::Point::new(1.0, 1.0)));
         assert!(!sea[0].contains(&geo::Point::new(1.0, 99.0)));
+    }
+
+    #[test]
+    fn gap_inside_the_area_is_bridged() {
+        // A straight coast west to east (sea south) with 30 m missing in the
+        // middle: the sea is still the southern half, not land flooded from the gap.
+        let parts = vec![
+            vec![Coord { x: 0.0, y: 50.0 }, Coord { x: 35.0, y: 50.0 }],
+            vec![Coord { x: 65.0, y: 50.0 }, Coord { x: 100.0, y: 50.0 }],
+        ];
+        let (open, rings) = bridge_gaps(parts, &rect());
+        assert!(rings.is_empty());
+        assert_eq!(open.len(), 1);
+        let sea = walk(&open, &rect());
+        let total: f64 = sea.iter().map(|p| p.unsigned_area()).sum();
+        assert!((total - 5000.0).abs() < 1.0, "{total}");
+    }
+
+    #[test]
+    fn broken_island_ring_closes() {
+        // A counter-clockwise island with one way missing becomes a ring again.
+        let parts = vec![vec![
+            Coord { x: 40.0, y: 40.0 },
+            Coord { x: 60.0, y: 40.0 },
+            Coord { x: 60.0, y: 60.0 },
+            Coord { x: 40.0, y: 60.0 },
+        ]];
+        let (open, rings) = bridge_gaps(parts, &rect());
+        assert!(open.is_empty());
+        assert_eq!(rings.len(), 1);
     }
 
     #[test]

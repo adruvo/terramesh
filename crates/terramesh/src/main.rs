@@ -1,6 +1,7 @@
 //! Terramesh command line.
 
 mod colours;
+mod fields;
 mod lod2;
 mod measure;
 use std::path::{Path, PathBuf};
@@ -160,6 +161,10 @@ struct GenerateArgs {
     /// Off with --dem.
     #[arg(long, value_enum, default_value_t = BuildingSource::Surveyed)]
     buildings: BuildingSource,
+    /// Fields: surveyed = real parcels and crops from an open register where one
+    /// covers the area (AT: INVEKOS, ADR 0026), osm = OSM landuse only. Off with --dem.
+    #[arg(long, value_enum, default_value_t = BuildingSource::Surveyed)]
+    fields: BuildingSource,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -773,6 +778,14 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             if a.matched > 0 {
                                 credits.add(a.source.credit());
                             }
+                        }
+                    }
+                    if args.fields == BuildingSource::Surveyed && args.dem.is_empty() {
+                        let t_f = std::time::Instant::now();
+                        let mm = map.as_mut().expect("map built");
+                        if let Some(a) = fields::apply(mm, cache, &bbox, &projection) {
+                            tracing::info!(fields = a.fields, collection = %a.collection, ms = t_f.elapsed().as_millis() as u64, "surveyed field parcels");
+                            credits.add(fields::credit());
                         }
                     }
                     if args.colours == Colours::Ortho && args.dem.is_empty() {

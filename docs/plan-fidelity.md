@@ -63,13 +63,14 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - Done 2026-12-06 (2): lane lines, centre lines, turn arrows, stop lines, kerb heights from tags, tunnel portals, power towers, poles and wires, bus stops and shelters, glass curtain walls, mapped chimneys (ADR 0025). Screenshots `docs/screenshots/m24-*`. Dormers, roof chimneys and cornices are not tagged in practice and stay out (no invented detail); the courtyard flat-roof rule moves to M25.
 - Done when: the 50-junction review passes with the two open cases fixed; markings visible in the fixtures.
 
-## M25 - Land and water (M13 and M16 leftovers)
+## M25 - Land and water (M13 and M16 leftovers) - done 2026-12-06
 
 - From M24: the courtyard flat-roof rule (buildings with inner courtyards and no `roof:shape`).
 - fiboa field parcels with crop type (CC0/CC BY sets only) for real field borders and crop textures.
 - Small Woody Features (hedgerows) when an anonymous route is confirmed.
 - Coastline robustness for gaps inside the area; water depth tint, optional transparency per profile, shore line.
 - From M22: ground tint per texel from orthophotos (WorldCover Sentinel-2 composite as global fallback), pitches, parking, road surface colour, gain correction between tiles.
+- Done 2026-12-06: Austrian INVEKOS parcels with crop colours (`--fields`), coastline gaps inside the area bridged, courtyard roof rule measured and kept (ADR 0026). Deferred with reasons in the ADR: orthophoto ground tint, water depth and shore line, Small Woody Features.
 - Done when: a CZ or AT farmland area shows its real field pattern; a broken-coastline test passes.
 
 ## M26 - Export and release 3.0

@@ -24,6 +24,7 @@ fills `asset.copyright` in each GLB with the sources actually used. Ship that te
 | City tree registers (ADR 0023): Vienna Baumkataster | CC BY 4.0 | "Stadt Wien - data.wien.gv.at, Baumkataster (CC BY 4.0)" |
 | LoD2 buildings (ADR 0024): 3DBAG (NL), Bavarian LoD2 (DE-BY) | CC BY 4.0 | "© 3DBAG by tudelft3d and 3DGI", "Bayerische Vermessungsverwaltung - www.geodaten.bayern.de" |
 | LoD2 buildings: swissBUILDINGS3D 3.0 (CH) | swisstopo open geodata | "© swisstopo" |
+| Field parcels and crops (ADR 0026): INVEKOS Schläge (AT) | CC BY 4.0 AT | "INVEKOS Schläge, Agrarmarkt Austria (AMA), CC BY 4.0 AT" |
 | User surface model (`--surface-model`, ADR 0021) | the file's own licence (Slovak DMP: CC BY 4.0, © ÚGKK SR) | named in `CREDITS.txt` by file name; the user adds the publisher's line |
 | Copernicus DEM GLO-30 | Copernicus DEM licence (free, attribution) | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA |
 | Your own `--dem` / `--osm` files | yours | as you need |
@@ -47,6 +48,7 @@ data itself and publish it, that database must stay ODbL. See
 | 3DBAG WFS and tiles (data.3dbag.nl, 3dbag.fsn1.your-objectstorage.com) | CLI, LoD2 buildings in NL | One index request and the CityJSON tiles of the area, cached for 180 days |
 | Bavarian LoD2 (download1.bayernwolke.de) | CLI, LoD2 buildings in Bavaria | 2 km CityGML tiles of the area, cached for 180 days |
 | swisstopo STAC (data.geo.admin.ch) | CLI, LoD2 buildings in Switzerland | One search and the zipped sheets of the area, cached for 180 days |
+| AMA OGC API Features (gis.lfrz.gv.at) | CLI, field parcels in Austria | The collection list and the parcel pages of the area, cached for 90 days |
 | Vienna open data WFS (data.wien.gv.at) | CLI, tree register inside Vienna | One request per area, cached for 90 days |
 | Copernicus DEM on AWS Open Data | CLI, `--elevation copernicus` or when Mapterhorn is unreachable | Cached per tile |
 | Nominatim (OSM Foundation) | app and Godot plugin search box | One request per search, with a User-Agent, as the usage policy asks |

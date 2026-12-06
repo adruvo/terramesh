@@ -9,6 +9,7 @@ pub mod areas;
 pub mod buildings;
 pub mod clip;
 pub mod coast;
+pub mod fields;
 pub mod geojson;
 pub mod parse;
 pub mod repair;
@@ -60,6 +61,9 @@ pub struct MapData {
     pub lines: Vec<Line>,
     pub points: Vec<Point>,
     pub stats: Stats,
+    /// Surveyed field parcels with crops (empty without a source), ADR 0026.
+    #[serde(default)]
+    pub fields: Vec<fields::Field>,
 }
 
 impl MapData {
@@ -138,6 +142,7 @@ pub fn build(osm: &OsmData, bbox: Bbox, buffer_m: f64, style: &Style) -> MapData
         lines,
         points,
         stats,
+        fields: Vec::new(),
     };
     tracing::info!(summary = %m.summary(), "mapdata built");
     m

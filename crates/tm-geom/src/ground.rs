@@ -79,14 +79,7 @@ impl Ground {
             Ground::Rail => [110, 100, 92],
             Ground::Wetland => [92, 116, 88],
         };
-        srgb.map(|c| {
-            let c = c as f32 / 255.0;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
-        })
+        srgb.map(linear)
     }
 
     fn of_area(k: AreaKind) -> Option<Ground> {
@@ -144,6 +137,10 @@ impl Spec {
 pub struct GroundGrid {
     pub spec: Spec,
     pub data: Vec<Ground>,
+    /// Index + 1 of the surveyed field (`MapData::fields`) per cell, 0 = none.
+    pub field: Vec<u32>,
+    /// sRGB colour per field index + 1 (entry 0 unused).
+    pub field_colour: Vec<[u8; 3]>,
 }
 
 impl GroundGrid {
@@ -255,6 +252,36 @@ pub fn classify(
             fill_polygon(hf, &a.polygon, |ix, iy| f(&mut data, &mut prio, ix, iy));
         }
     }
+    // Surveyed fields (ADR 0026) replace landuse and land cover, not forest,
+    // water or paving: their borders and crops are measured.
+    let mut field = vec![0u32; hf.nx * hf.ny];
+    let mut field_colour = vec![[0u8; 3]];
+    for (k, f) in map.fields.iter().enumerate() {
+        let g = if f.crop.is_grass() {
+            Ground::Meadow
+        } else {
+            Ground::Farmland
+        };
+        let c = f.crop.colour();
+        // Per-field brightness and hue spread (+-7 %), so neighbouring fields of
+        // one crop still show their border.
+        let h = (f.id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let v = 0.93 + ((h >> 40) & 0xFF) as f32 / 255.0 * 0.14;
+        let w = 0.97 + ((h >> 24) & 0xFF) as f32 / 255.0 * 0.06;
+        field_colour.push([
+            (c[0] as f32 * v * w).min(255.0) as u8,
+            (c[1] as f32 * v).min(255.0) as u8,
+            (c[2] as f32 * v / w).min(255.0) as u8,
+        ]);
+        fill_polygon(hf, &f.polygon, |ix, iy| {
+            let i = iy * nx + ix;
+            if prio[i] <= 2 {
+                prio[i] = 2;
+                data[i] = g;
+                field[i] = k as u32 + 1;
+            }
+        });
+    }
     // Ground under buildings: paved, so the base of walls never sits on grass.
     for b in &map.buildings {
         let f = put(Ground::Paved);
@@ -292,7 +319,21 @@ pub fn classify(
         let f = put(g);
         fill_band(hf, &l.points, half, |ix, iy| f(&mut data, &mut prio, ix, iy));
     }
-    GroundGrid { spec, data }
+    GroundGrid {
+        spec,
+        data,
+        field,
+        field_colour,
+    }
+}
+
+fn linear(c: u8) -> f32 {
+    let c = c as f32 / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn srgb8(c: [f32; 3]) -> [u8; 3] {
@@ -328,6 +369,16 @@ pub fn chunk_texture(
     seed: u64,
 ) -> Vec<u8> {
     let table = Ground::ALL.map(Ground::color);
+    let fcol: Vec<[f32; 3]> = g.field_colour.iter().map(|c| c.map(linear)).collect();
+    // Colour of a cell: its surveyed field's crop colour, else its class colour.
+    let cell = |ix: usize, iy: usize, o: Ground| -> [f32; 3] {
+        let f = g.field[iy * g.spec.nx + ix] as usize;
+        if f > 0 && matches!(o, Ground::Farmland | Ground::Meadow) {
+            fcol[f]
+        } else {
+            table[o as usize]
+        }
+    };
     let gx0 = (id.x - first.x) as usize * px;
     let gy0 = (id.y - first.y) as usize * px;
     debug_assert!((grid.size / g.spec.spacing - px as f64).abs() < 1e-9);
@@ -375,7 +426,7 @@ pub fn chunk_texture(
                             continue;
                         }
                         let w = 3.0 - (dx.abs().max(dy.abs()) as f32);
-                        let cc = table[o as usize];
+                        let cc = cell(xx as usize, yy as usize, o);
                         for k in 0..3 {
                             acc[k] += cc[k] * w;
                         }
@@ -384,7 +435,7 @@ pub fn chunk_texture(
                 }
                 acc.map(|v| v / n * k)
             } else {
-                table[own as usize].map(|v| v * k)
+                cell(ix, iy, own).map(|v| v * k)
             };
             line[x * 3..x * 3 + 3].copy_from_slice(&srgb8(c));
         }
@@ -566,7 +617,13 @@ mod tests {
                 data[y * 200 + x] = Ground::Forest;
             }
         }
-        let g = GroundGrid { spec, data };
+        let n = data.len();
+        let g = GroundGrid {
+            spec,
+            data,
+            field: vec![0; n],
+            field_colour: vec![[0; 3]],
+        };
         let mut hf = tm_core::Heightfield::new(Local::new(0.0, 0.0), 2.0, 101, 101, 10.0);
         remove_canopy(&mut hf, &g, 16.0, 45.0);
         assert_eq!(hf.get(10, 10), 10.0); // grass
