@@ -10,6 +10,8 @@ follow [Semantic Versioning](https://semver.org/).
   (lidar), trees (city register) and roof colours (orthophoto), `docs/fidelity.md` (ADR 0020).
 - `--surface-model`: measured building heights from a local lidar surface model (UTM, ETRS89-TM,
   S-JTSK Krovak), ADR 0021.
+- Junctions: dual carriageway halves merge into one junction, junctions follow the slope and
+  the terrain under them, paths stop at the junction edge (ADR 0025).
 - Real buildings from open LoD2 data where available (Netherlands 3DBAG, Bavaria, Switzerland):
   surveyed walls and roofs replace the extruded OSM footprint; `--buildings surveyed|osm`.
 - Leaf type of measured trees from the Copernicus HRL Dominant Leaf Type when free CDSE S3 keys

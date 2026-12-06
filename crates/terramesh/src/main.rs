@@ -868,7 +868,15 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     if settings.roads {
                         let (nh, rp) = tm_geom::road::road_profiles(&m.roads, &h);
                         let rails = tm_geom::road::rail_profiles(m, &h);
-                        let cs = tm_geom::road::corridors(&m.roads, &rp, &rails);
+                        let spokes = tm_geom::road::junction_spokes(&m.roads, &rp);
+                        let mut cs = tm_geom::road::corridors(&m.roads, &rp, &rails);
+                        cs.extend(spokes.iter().map(|p| tm_geom::road::Corridor {
+                            profile: p,
+                            half: 1.0,
+                            shoulder: 4.0,
+                            sink: tm_geom::road::CORRIDOR_SINK,
+                            only_lower: false,
+                        }));
                         tm_geom::road::conform(&mut h, &cs);
                         road_data = Some((nh, rp, rails));
                     }

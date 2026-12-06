@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use geo::{ConvexHull, Coord, LineString, MultiPoint, Point};
+use geo::{Contains, ConvexHull, Coord, LineString, MultiPoint, Point, Polygon};
 use rayon::prelude::*;
 use tm_core::{ChunkGrid, ChunkId, Heightfield, Local};
 use tm_mapdata::{LineKind, MapData, RoadClass, RoadEdge, RoadNetwork};
@@ -103,6 +103,11 @@ impl Profile {
 }
 
 /// Insert points so no segment is longer than `step`.
+/// Longest one-way or link edge between two junctions that merges them.
+const JUNCTION_MERGE_M: f64 = 15.0;
+/// Largest extent (bounding box diagonal) of a merged junction, metres.
+const JUNCTION_CLUSTER_M: f64 = 30.0;
+
 pub fn densify(pts: &[Local], step: f64) -> (Vec<Local>, Vec<f64>) {
     let mut out = vec![pts[0]];
     let mut s = vec![0.0];
@@ -398,7 +403,8 @@ pub fn corridors<'a>(
         .filter(|(e, p)| !e.bridge && !e.tunnel && p.pts.len() >= 2)
         .map(|(e, p)| Corridor {
             profile: p,
-            half: e.width / 2.0 + sidewalk_width(e, true).max(sidewalk_width(e, false)) + 0.5,
+            // 1.5 m beyond the kerb: junction hull corners lie on the diagonal (ADR 0025).
+            half: e.width / 2.0 + sidewalk_width(e, true).max(sidewalk_width(e, false)) + 1.5,
             shoulder: 6.0,
             sink: CORRIDOR_SINK,
             only_lower: false,
@@ -579,17 +585,20 @@ pub(crate) fn by_chunk(p: &Profile, grid: &ChunkGrid) -> Vec<(ChunkId, Profile)>
 }
 
 /// Road, sidewalk, bridge and railway meshes per chunk.
-pub fn meshes(
-    map: &MapData,
-    node_h: &[f64],
-    roads: &[Profile],
-    rails: &[(usize, Profile)],
-    hf: &Heightfield,
-    grid: &ChunkGrid,
-    chunks: &[ChunkId],
-) -> BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>> {
-    let net = &map.roads;
-    let wanted: BTreeSet<ChunkId> = chunks.iter().copied().collect();
+/// Junction areas (ADR 0025): trim radius per node, clusters of junctions,
+/// hull corners with the road height at each, and the hull per cluster root.
+struct Junctions {
+    has_vehicular: Vec<bool>,
+    radius: Vec<f64>,
+    root: Vec<usize>,
+    members_of: std::collections::HashMap<usize, Vec<usize>>,
+    corners: Vec<Vec<Coord<f64>>>,
+    corner_hs: Vec<Vec<f64>>,
+    node_vehicular: Vec<bool>,
+    hulls: Vec<Option<Polygon<f64>>>,
+}
+
+fn junction_geometry(net: &RoadNetwork, roads: &[Profile]) -> Junctions {
     // Trim radius per node: junctions of 3+ edges keep the widest half width clear.
     // Where roads for vehicles meet, they alone shape the junction; footways
     // and paths only join it, so the hull does not spread over verges.
@@ -608,11 +617,188 @@ pub fn meshes(
             }
         }
     }
-    let mut out: BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>> = BTreeMap::new();
+    // Junction clusters (ADR 0025): junctions joined by a short vehicular edge
+    // that is one half of a dual carriageway (oneway or link), or whose areas
+    // overlap, become one junction; the edges inside are covered by its hull.
+    let mut parent: Vec<usize> = (0..net.nodes.len()).collect();
+    fn find(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    let mut internal = vec![false; net.edges.len()];
+    // Bounds of each cluster (min x, min y, max x, max y), kept at the root.
+    let mut ext: Vec<[f64; 4]> = net
+        .nodes
+        .iter()
+        .map(|n| [n.pos.x, n.pos.y, n.pos.x, n.pos.y])
+        .collect();
+    for (k, (e, p)) in net.edges.iter().zip(roads).enumerate() {
+        let (a, b) = (e.from as usize, e.to as usize);
+        if a == b || !e.class.is_vehicular() || radius[a] == 0.0 || radius[b] == 0.0 || p.pts.len() < 2 {
+            continue;
+        }
+        let len = p.length();
+        let dual = (e.oneway || e.link) && len <= JUNCTION_MERGE_M;
+        if dual || len < radius[a] + radius[b] + 0.3 {
+            let (ra, rb) = (find(&mut parent, a), find(&mut parent, b));
+            if ra != rb {
+                let (x, y) = (ext[ra], ext[rb]);
+                let u = [x[0].min(y[0]), x[1].min(y[1]), x[2].max(y[2]), x[3].max(y[3])];
+                if (u[2] - u[0]).hypot(u[3] - u[1]) > JUNCTION_CLUSTER_M {
+                    continue;
+                }
+                parent[ra] = rb;
+                ext[rb] = u;
+            }
+            internal[k] = true;
+        }
+    }
+    let root: Vec<usize> = (0..net.nodes.len()).map(|i| find(&mut parent, i)).collect();
+    let mut members_of: std::collections::HashMap<usize, Vec<usize>> = Default::default();
+    for (k, &r) in root.iter().enumerate() {
+        members_of.entry(r).or_default().push(k);
+    }
+
     // Junction corners collected from trimmed edge ends.
     let mut corners: Vec<Vec<Coord<f64>>> = vec![Vec::new(); net.nodes.len()];
     let mut node_vehicular = vec![false; net.nodes.len()];
+    // Road height at each corner, so the hull follows the slopes it joins.
+    let mut corner_hs: Vec<Vec<f64>> = vec![Vec::new(); net.nodes.len()];
 
+    // Junction polygons, one per cluster.
+    for ((e, p), &inside) in net.edges.iter().zip(roads).zip(&internal) {
+        if p.pts.len() < 2 || inside {
+            continue;
+        }
+        let hw = e.width / 2.0;
+        let len = p.length();
+        for (node, t, dir) in [
+            (e.from, radius[e.from as usize].min(len), 1.0),
+            (e.to, (len - radius[e.to as usize]).max(0.0), -1.0),
+        ] {
+            if net.nodes[node as usize].degree < 2 || !shapes(e, node) {
+                continue;
+            }
+            let (c, ch) = p.at(t);
+            let (c2, _) = p.at((t + dir * 0.5).clamp(0.0, len));
+            let (dx, dy) = (c2.x - c.x, c2.y - c.y);
+            let l = dx.hypot(dy).max(1e-9);
+            let nrm = (-dy / l, dx / l);
+            let r = root[node as usize];
+            corner_hs[r].extend([ch, ch]);
+            corners[r].push(Coord {
+                x: c.x + nrm.0 * hw,
+                y: c.y + nrm.1 * hw,
+            });
+            corners[r].push(Coord {
+                x: c.x - nrm.0 * hw,
+                y: c.y - nrm.1 * hw,
+            });
+            node_vehicular[r] |= e.class.is_vehicular();
+        }
+    }
+    // Hull per cluster root, so paths that only join a junction stop at its edge.
+    let hulls: Vec<Option<Polygon<f64>>> = corners
+        .iter()
+        .map(|cs| {
+            (cs.len() >= 4)
+                .then(|| MultiPoint::new(cs.iter().map(|c| Point::from(*c)).collect()).convex_hull())
+        })
+        .collect();
+    Junctions {
+        has_vehicular,
+        radius,
+        root,
+        members_of,
+        corners,
+        corner_hs,
+        node_vehicular,
+        hulls,
+    }
+}
+
+/// Profiles across every junction hull (centre to each corner, and along the
+/// hull ring) with the hull's heights, for conforming the terrain under it.
+pub fn junction_spokes(net: &RoadNetwork, roads: &[Profile]) -> Vec<Profile> {
+    let j = junction_geometry(net, roads);
+    let mut out = Vec::new();
+    let line = |a: Local, ha: f64, b: Local, hb: f64| {
+        let d = (b.x - a.x).hypot(b.y - a.y);
+        Profile {
+            pts: vec![a, b],
+            s: vec![0.0, d.max(1e-6)],
+            h: vec![ha, hb],
+        }
+    };
+    let mut roots: Vec<usize> = j.members_of.keys().copied().collect();
+    roots.sort_unstable();
+    for r in roots {
+        let Some(hull) = &j.hulls[r] else { continue };
+        let (cs, hs) = (&j.corners[r], &j.corner_hs[r]);
+        let hc = hs.iter().sum::<f64>() / hs.len().max(1) as f64;
+        let at = |q: Coord<f64>| cs.iter().position(|c| *c == q).map(|k| hs[k]).unwrap_or(hc);
+        let m = &j.members_of[&r];
+        let n = m.len() as f64;
+        let centre = Local::new(
+            m.iter().map(|&k| net.nodes[k].pos.x).sum::<f64>() / n,
+            m.iter().map(|&k| net.nodes[k].pos.y).sum::<f64>() / n,
+        );
+        for w in hull.exterior().0.windows(2) {
+            let (a, b) = (Local::new(w[0].x, w[0].y), Local::new(w[1].x, w[1].y));
+            out.push(line(centre, hc, a, at(w[0])));
+            out.push(line(a, at(w[0]), b, at(w[1])));
+        }
+    }
+    out
+}
+
+pub fn meshes(
+    map: &MapData,
+    node_h: &[f64],
+    roads: &[Profile],
+    rails: &[(usize, Profile)],
+    hf: &Heightfield,
+    grid: &ChunkGrid,
+    chunks: &[ChunkId],
+) -> BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>> {
+    let net = &map.roads;
+    let wanted: BTreeSet<ChunkId> = chunks.iter().copied().collect();
+    let mut out: BTreeMap<ChunkId, Vec<(RoadMat, Mesh)>> = BTreeMap::new();
+    let Junctions {
+        has_vehicular,
+        radius,
+        root,
+        members_of,
+        corners,
+        corner_hs,
+        node_vehicular,
+        hulls,
+    } = junction_geometry(net, roads);
+    let shapes = |e: &RoadEdge, n: u32| e.class.is_vehicular() || !has_vehicular[n as usize];
+    // Trim at one end: the junction radius, or for a path that does not shape the
+    // junction, the distance where it leaves the junction hull.
+    let trim = |e: &RoadEdge, p: &Profile, n: u32, from_start: bool| -> f64 {
+        let r = radius[n as usize];
+        if r == 0.0 || shapes(e, n) {
+            return r;
+        }
+        let Some(h) = &hulls[root[n as usize]] else {
+            return r;
+        };
+        let len = p.length();
+        let mut d = 0.0;
+        while d < len {
+            let (c, _) = p.at(if from_start { d } else { len - d });
+            if !h.contains(&Point::new(c.x, c.y)) {
+                return d;
+            }
+            d += 0.25;
+        }
+        len
+    };
     let pieces: Vec<Vec<(ChunkId, RoadMat, Mesh)>> = net
         .edges
         .par_iter()
@@ -622,7 +808,7 @@ pub fn meshes(
             if p.pts.len() < 2 {
                 return v;
             }
-            let (r0, r1) = (radius[e.from as usize], radius[e.to as usize]);
+            let (r0, r1) = (trim(e, p, e.from, true), trim(e, p, e.to, false));
             if p.length() - r0 - r1 < 0.3 {
                 return v;
             }
@@ -711,59 +897,40 @@ pub fn meshes(
         }
     }
 
-    // Junction polygons.
-    for (e, p) in net.edges.iter().zip(roads) {
-        if p.pts.len() < 2 {
-            continue;
-        }
-        let hw = e.width / 2.0;
-        let len = p.length();
-        for (node, t, dir) in [
-            (e.from, radius[e.from as usize].min(len), 1.0),
-            (e.to, (len - radius[e.to as usize]).max(0.0), -1.0),
-        ] {
-            if net.nodes[node as usize].degree < 2 || !shapes(e, node) {
-                continue;
-            }
-            let (c, _) = p.at(t);
-            let (c2, _) = p.at((t + dir * 0.5).clamp(0.0, len));
-            let (dx, dy) = (c2.x - c.x, c2.y - c.y);
-            let l = dx.hypot(dy).max(1e-9);
-            let nrm = (-dy / l, dx / l);
-            corners[node as usize].push(Coord {
-                x: c.x + nrm.0 * hw,
-                y: c.y + nrm.1 * hw,
-            });
-            corners[node as usize].push(Coord {
-                x: c.x - nrm.0 * hw,
-                y: c.y - nrm.1 * hw,
-            });
-            node_vehicular[node as usize] |= e.class.is_vehicular();
-        }
-    }
     for (i, cs) in corners.iter().enumerate() {
-        if cs.len() < 4 {
-            continue;
-        }
-        let node = &net.nodes[i];
-        let id = grid.chunk_of(node.pos);
+        let Some(hull) = &hulls[i] else { continue };
+        // Cluster centre and height: mean of its nodes.
+        let members = &members_of[&i];
+        let n = members.len().max(1) as f64;
+        let centre = Local::new(
+            members.iter().map(|&k| net.nodes[k].pos.x).sum::<f64>() / n,
+            members.iter().map(|&k| net.nodes[k].pos.y).sum::<f64>() / n,
+        );
+        let id = grid.chunk_of(centre);
         if !wanted.contains(&id) {
             continue;
         }
-        let hull = MultiPoint::new(cs.iter().map(|c| Point::from(*c)).collect()).convex_hull();
         let ring: &LineString<f64> = hull.exterior();
         if ring.0.len() < 4 {
             continue;
         }
         let o = grid.origin(id);
-        let h = node_h[i] + SURFACE_LIFT + 0.01;
-        let centre = node.pos;
+        let lift = SURFACE_LIFT + 0.01;
+        let hs = &corner_hs[i];
+        let at = |q: Coord<f64>| {
+            cs.iter()
+                .position(|c| *c == q)
+                .map(|k| hs[k])
+                .unwrap_or_else(|| members.iter().map(|&k| node_h[k]).sum::<f64>() / n)
+                + lift
+        };
+        let hc = hs.iter().sum::<f64>() / hs.len().max(1) as f64 + lift;
         let mut m = Mesh::default();
         for w in ring.0.windows(2) {
             let (a, b) = (Local::new(w[0].x, w[0].y), Local::new(w[1].x, w[1].y));
             let uv = |q: Local| [(q.x / 4.0) as f32, (-q.y / 4.0) as f32];
             m.push_tri(
-                [gl(centre, h, o), gl(a, h, o), gl(b, h, o)],
+                [gl(centre, hc, o), gl(a, at(w[0]), o), gl(b, at(w[1]), o)],
                 [uv(centre), uv(a), uv(b)],
                 [0.0, 1.0, 0.0],
             );
@@ -959,7 +1126,7 @@ fn crossings(
         };
         let mut m = Mesh::default();
         // u across the bars (one bar plus gap per metre of road), v along the road.
-        strip(&mut m, &p, 2.0, -2.0, SURFACE_LIFT + 0.03, (0.0, 1.0), 1.0, o);
+        strip(&mut m, &p, 2.0, -2.0, SURFACE_LIFT + 0.08, (0.0, 1.0), 1.0, o);
         add(out, id, RoadMat::Zebra, m);
     }
 }

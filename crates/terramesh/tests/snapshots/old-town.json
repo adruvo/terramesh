@@ -3,8 +3,8 @@
   "chunks": 36,
   "height_default": 1011,
   "height_tagged": 1728,
-  "road_triangles": 213170,
-  "terrain_triangles": 239088,
+  "road_triangles": 210886,
+  "terrain_triangles": 264164,
   "trees_mapped": 1243,
-  "vegetation_triangles": 74756
+  "vegetation_triangles": 74754
 }
