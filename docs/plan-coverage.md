@@ -138,8 +138,10 @@ before and after go into `docs/fidelity.md`.
 
 ## Known issues found on the way
 
-- Ostrava (18.233,49.797,18.253,49.808): a long grey bar reaches out of the level at the
-  south-west corner, also without measured heights (pre-existing, to fix next).
+- Fixed 2026-12-06: buildings in the buffer that reach past the last chunk (no terrain there)
+  floated out of the level, e.g. a 400 m industrial hall in Ostrava (18.233,49.797,18.253,49.808).
+  They are now cut at the chunk edge (`tm_geom::building::clip_to_chunks`); buildings fully
+  outside are dropped from the map, so manifest counts no longer include them.
 
 ## Open questions for the owner
 

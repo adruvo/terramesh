@@ -19,6 +19,13 @@ follow [Semantic Versioning](https://semver.org/).
 - `terramesh sources`: which data sources an area uses and why, `--check` to test the servers,
   `--markdown` for the generated [coverage page](docs/coverage.md) (ADR 0028).
 
+### Fixed
+
+- Buildings reaching past the level's chunks were drawn whole and hung over the void beyond
+  the terrain; they are now cut at the chunk edge with a wall along the cut. Manifest building
+  counts no longer include buildings outside the chunks (old-town fixture: default heights
+  1011 -> 747, tagged 1728 -> 1466; determinism hash changes).
+
 ### Changed
 
 - One source registry (`tm_core::sources`) replaces the per-module area boxes and credit lines;

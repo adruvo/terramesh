@@ -691,6 +691,51 @@ fn chunk_extent(grid: &tm_core::ChunkGrid, chunks: &[tm_core::ChunkId]) -> (Loca
     (lo, hi)
 }
 
+/// Cut buildings that reach past the chunks at the chunk edge (there is no
+/// terrain under the rest): outline and masses become their largest piece inside;
+/// masses with nothing inside are dropped. Buildings fully inside are untouched.
+pub fn clip_to_chunks(buildings: &mut Vec<Building>, grid: &tm_core::ChunkGrid, chunks: &[tm_core::ChunkId]) {
+    use geo::{Area, BooleanOps, BoundingRect, Coord, Rect};
+    if chunks.is_empty() {
+        return;
+    }
+    let (lo, hi) = chunk_extent(grid, chunks);
+    let rect = Rect::new(Coord { x: lo.x, y: lo.y }, Coord { x: hi.x, y: hi.y });
+    let clip = rect.to_polygon();
+    let inside = |p: &geo::Polygon<f64>| {
+        p.bounding_rect()
+            .is_some_and(|r| r.min().x >= lo.x && r.min().y >= lo.y && r.max().x <= hi.x && r.max().y <= hi.y)
+    };
+    let cut = |p: &geo::Polygon<f64>| -> Option<geo::Polygon<f64>> {
+        p.intersection(&clip)
+            .into_iter()
+            .filter(|q| q.unsigned_area() >= 4.0)
+            .max_by(|a, b| a.unsigned_area().total_cmp(&b.unsigned_area()))
+    };
+    buildings.retain_mut(|b| {
+        if inside(&b.outline) {
+            return true;
+        }
+        let Some(o) = cut(&b.outline) else {
+            return false;
+        };
+        b.outline = o;
+        b.masses.retain_mut(|m| {
+            if inside(&m.footprint) {
+                return true;
+            }
+            match cut(&m.footprint) {
+                Some(f) => {
+                    m.footprint = f;
+                    true
+                }
+                None => false,
+            }
+        });
+        !b.masses.is_empty()
+    });
+}
+
 /// Building meshes for all buildings, grouped per chunk and material and
 /// positioned relative to their chunk. A building belongs to the chunk of an
 /// interior point of its outline; buildings outside `chunks` are skipped.

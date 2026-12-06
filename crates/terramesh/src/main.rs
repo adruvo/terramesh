@@ -797,9 +797,12 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     map = Some(m);
                 }
                 Stage::Ground => {
-                    let m = map.as_ref().expect("map built");
+                    let m = map.as_mut().expect("map built");
                     let (lo, hi) = m.local_extent();
                     chunk_ids = grid.covering(lo, hi);
+                    // Buildings in the buffer past the last chunk would float
+                    // without terrain: cut them at the chunk edge.
+                    tm_geom::building::clip_to_chunks(&mut m.buildings, &grid, &chunk_ids);
                     let first = chunk_ids[0];
                     let last = *chunk_ids.last().expect("at least one chunk");
                     let nx = (last.x - first.x + 1) as usize * cells + 1;
