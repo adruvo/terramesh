@@ -2,6 +2,7 @@
 
 mod colours;
 mod fields;
+mod ftw;
 mod lod2;
 mod measure;
 use std::path::{Path, PathBuf};
@@ -177,7 +178,9 @@ struct GenerateArgs {
     #[arg(long, value_enum, default_value_t = BuildingSource::Surveyed)]
     buildings: BuildingSource,
     /// Fields: surveyed = real parcels and crops from an open register where one
-    /// covers the area (AT: INVEKOS, ADR 0026), osm = OSM landuse only. Off with --dem.
+    /// covers the area (AT: INVEKOS, ADR 0026), elsewhere predicted field
+    /// boundaries without crops (Fields of The World, ADR 0029); osm = OSM landuse
+    /// only. Off with --dem.
     #[arg(long, value_enum, default_value_t = BuildingSource::Surveyed)]
     fields: BuildingSource,
 }
@@ -844,6 +847,9 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         if let Some(a) = fields::apply(mm, cache, &bbox, &projection) {
                             tracing::info!(fields = a.fields, collection = %a.collection, ms = t_f.elapsed().as_millis() as u64, "surveyed field parcels");
                             credits.add(fields::credit());
+                        } else if let Some(a) = ftw::apply(mm, cache, &bbox, &projection) {
+                            tracing::info!(fields = a.fields, year = a.year, row_groups = a.row_groups, ms = t_f.elapsed().as_millis() as u64, "predicted field boundaries");
+                            credits.add(ftw::credit());
                         }
                     }
                     if args.colours == Colours::Ortho && args.dem.is_empty() {

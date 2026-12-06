@@ -24,4 +24,5 @@ sources; the regional ones replace estimates with surveyed data where they cover
 | roof colours | Orthophoto Slovakia (ZBGIS) | Slovakia | CC BY 4.0 |
 | roof colours | PNOA máxima actualidad (IGN España) | Spain | CC BY 4.0 |
 | roof colours | SWISSIMAGE (swisstopo) | Switzerland | swisstopo open geodata |
+| field parcels | Fields of The World, global predictions 2nd edition | World (predicted boundaries, no crops) | CC BY 4.0 |
 | field parcels | INVEKOS Schläge (AMA) | Austria | CC BY 4.0 AT |

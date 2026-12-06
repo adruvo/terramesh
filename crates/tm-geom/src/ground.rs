@@ -139,8 +139,11 @@ pub struct GroundGrid {
     pub data: Vec<Ground>,
     /// Index + 1 of the surveyed field (`MapData::fields`) per cell, 0 = none.
     pub field: Vec<u32>,
-    /// sRGB colour per field index + 1 (entry 0 unused).
-    pub field_colour: Vec<[u8; 3]>,
+    /// sRGB colour per field index + 1 (entry 0 unused); `None` for a field
+    /// without a crop, whose cells keep their class colour times `field_shade`.
+    pub field_colour: Vec<Option<[u8; 3]>>,
+    /// Per-field brightness and hue factors (entry 0 unused).
+    pub field_shade: Vec<[f32; 3]>,
 }
 
 impl GroundGrid {
@@ -255,7 +258,8 @@ pub fn classify(
     // Surveyed fields (ADR 0026) replace landuse and land cover, not forest,
     // water or paving: their borders and crops are measured.
     let mut field = vec![0u32; hf.nx * hf.ny];
-    let mut field_colour = vec![[0u8; 3]];
+    let mut field_colour = vec![None];
+    let mut field_shade = vec![[1.0f32; 3]];
     for (k, f) in map.fields.iter().enumerate() {
         let g = if f.crop.is_grass() {
             Ground::Meadow
@@ -268,11 +272,24 @@ pub fn classify(
         let h = (f.id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let v = 0.93 + ((h >> 40) & 0xFF) as f32 / 255.0 * 0.14;
         let w = 0.97 + ((h >> 24) & 0xFF) as f32 / 255.0 * 0.06;
-        field_colour.push([
+        field_shade.push([v * w, v, v / w]);
+        if f.crop == tm_mapdata::fields::Crop::Unknown {
+            // Predicted boundary, no crop: mark farmland and meadow cells only,
+            // the class (from landuse or land cover) stays.
+            field_colour.push(None);
+            fill_polygon(hf, &f.polygon, |ix, iy| {
+                let i = iy * nx + ix;
+                if prio[i] <= 2 && matches!(data[i], Ground::Farmland | Ground::Meadow) && field[i] == 0 {
+                    field[i] = k as u32 + 1;
+                }
+            });
+            continue;
+        }
+        field_colour.push(Some([
             (c[0] as f32 * v * w).min(255.0) as u8,
             (c[1] as f32 * v).min(255.0) as u8,
             (c[2] as f32 * v / w).min(255.0) as u8,
-        ]);
+        ]));
         fill_polygon(hf, &f.polygon, |ix, iy| {
             let i = iy * nx + ix;
             if prio[i] <= 2 {
@@ -324,6 +341,7 @@ pub fn classify(
         data,
         field,
         field_colour,
+        field_shade,
     }
 }
 
@@ -369,12 +387,18 @@ pub fn chunk_texture(
     seed: u64,
 ) -> Vec<u8> {
     let table = Ground::ALL.map(Ground::color);
-    let fcol: Vec<[f32; 3]> = g.field_colour.iter().map(|c| c.map(linear)).collect();
+    let fcol: Vec<Option<[f32; 3]>> = g.field_colour.iter().map(|c| c.map(|c| c.map(linear))).collect();
     // Colour of a cell: its surveyed field's crop colour, else its class colour.
     let cell = |ix: usize, iy: usize, o: Ground| -> [f32; 3] {
         let f = g.field[iy * g.spec.nx + ix] as usize;
         if f > 0 && matches!(o, Ground::Farmland | Ground::Meadow) {
-            fcol[f]
+            match fcol[f] {
+                Some(c) => c,
+                None => {
+                    let (t, s) = (table[o as usize], g.field_shade[f]);
+                    [t[0] * s[0], t[1] * s[1], t[2] * s[2]]
+                }
+            }
         } else {
             table[o as usize]
         }
@@ -622,7 +646,8 @@ mod tests {
             spec,
             data,
             field: vec![0; n],
-            field_colour: vec![[0; 3]],
+            field_colour: vec![None],
+            field_shade: vec![[1.0; 3]],
         };
         let mut hf = tm_core::Heightfield::new(Local::new(0.0, 0.0), 2.0, 101, 101, 10.0);
         remove_canopy(&mut hf, &g, 16.0, 45.0);

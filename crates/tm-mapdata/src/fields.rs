@@ -18,6 +18,9 @@ pub enum Crop {
     Vineyard,
     Orchard,
     Other,
+    /// A predicted field boundary without a crop (ADR 0029): keeps the colour of
+    /// the ground class under it.
+    Unknown,
 }
 
 impl Crop {
@@ -95,6 +98,7 @@ impl Crop {
             Crop::Vineyard => [116, 122, 74],
             Crop::Orchard => [96, 128, 64],
             Crop::Other => [150, 140, 96],
+            Crop::Unknown => [0, 0, 0],
         }
     }
 }

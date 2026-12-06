@@ -286,6 +286,18 @@ pub const SOURCES: &[Source] = &[
         host: "gis.lfrz.gv.at",
         needs: "",
     },
+    Source {
+        id: "ftw",
+        kind: Kind::Fields,
+        region: "World (predicted boundaries, no crops)",
+        area: WORLD,
+        matching: Match::Global,
+        name: "Fields of The World, global predictions 2nd edition",
+        licence: "CC BY 4.0",
+        attribution: "Fields of The World (fieldsofthe.world), global field boundary predictions, 2nd edition, CC BY 4.0",
+        host: "data.source.coop",
+        needs: "",
+    },
 ];
 
 /// The source with this id. Panics on an unknown id (a programming error).
@@ -334,6 +346,7 @@ impl Source {
                     Kind::Buildings => "LoD2 buildings",
                     Kind::Canopy => "Trees",
                     Kind::LeafType => "Leaf type",
+                    Kind::Fields if self.id == "ftw" => "Field boundaries",
                     Kind::Fields => "Field parcels",
                     _ => self.name,
                 }

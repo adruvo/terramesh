@@ -7,6 +7,9 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Field boundaries anywhere on Earth: Fields of The World global predictions (CC BY 4.0) read
+  by range requests where no surveyed register covers the area; 98.8 % of predicted field area
+  lies on real parcels in the Austrian reference (ADR 0029, `tools/fidelity/fields.py`).
 - `terramesh sources`: which data sources an area uses and why, `--check` to test the servers,
   `--markdown` for the generated [coverage page](docs/coverage.md) (ADR 0028).
 

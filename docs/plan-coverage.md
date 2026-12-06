@@ -35,7 +35,7 @@ by area, and the measured gaps that remain (ground colour, water, hedgerows).
 - Done when: `terramesh sources` lists the right sources for Rotterdam, Munich, Zurich, Vienna,
   Bratislava and a rural Austrian area; coverage page generated in CI.
 
-## M27b - Global sources (the whole world, not only Europe)
+## M27b - Global sources (the whole world, not only Europe) (fields done 2026-12-06, ADR 0029)
 
 Every place on Earth already generates from global data (OSM, Mapterhorn / Copernicus GLO-30,
 ESA WorldCover, CHMv2 canopy). These global sets lift the defaults everywhere:
@@ -48,6 +48,9 @@ ESA WorldCover, CHMv2 canopy). These global sets lift the defaults everywhere:
   Africa, South and South-East Asia, Latin America) heights per footprint; GHSL GHS-BUILT-H
   (CC BY 4.0, 100 m) as the local average that replaces the fixed style default for buildings
   with no other height.
+- Result: field boundaries done (Fields of The World, measured against INVEKOS); WorldCereal
+  crops postponed (no range-readable copy); GHSL heights rejected (worse MAE, ADR 0029);
+  Overture and Google heights still to be measured outside Europe.
 - Done when: a field area outside Europe (US Midwest or Argentina) shows field borders; building
   height MAE without tags drops in two non-European reference cities (measured against open
   lidar or LoD2 there, e.g. New York or Brisbane).

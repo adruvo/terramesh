@@ -34,6 +34,8 @@ postcard = { version = "1", features = ["use-std"] }
 lz4_flex = "0.14"
 png = "0.18"
 flate2 = "1"
+parquet = { version = "60", default-features = false, features = ["zstd"] }
+bytes = "1"
 quick-xml = "0.42"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 image-webp = "0.2"

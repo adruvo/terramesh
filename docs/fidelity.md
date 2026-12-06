@@ -138,3 +138,15 @@ Input and reference are the same photo (zoom 18 and 19): this checks the method.
 ![Vienna with photo roof colours, Godot](screenshots/m22-vienna-godot.png)
 ![Bratislava with photo roof colours and lidar heights, Godot](screenshots/m22-old-town-godot.png)
 ![Bratislava, Blender](screenshots/m22-old-town-blender.png)
+
+## M27b: predicted field boundaries (2026-12-06, ADR 0029)
+
+Fields of The World predictions against INVEKOS parcels, 16.48,47.99,16.52,48.02
+(`tools/fidelity/fields.py`, 2 m raster): area recall 66.4 %, area precision 98.8 %, 34.5 % of
+parcels of 0.5 ha or more matched with IoU >= 0.5 (33.1 % merged with neighbours). OSM alone:
+no field borders.
+
+![Iowa farmland: OSM only (left) and with predicted field boundaries (right), Blender](screenshots/m27b-fields-osm-vs-ftw-blender.jpg)
+![Ames, Iowa, Godot](screenshots/m27b-iowa-godot.png)
+![Kolín, Czech Republic, Godot](screenshots/m27b-kolin-godot.png)
+![Kolín, Czech Republic, Blender](screenshots/m27b-kolin-blender.png)
