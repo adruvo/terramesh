@@ -44,6 +44,28 @@ generate the level straight into the project, with collisions, a camera and ligh
 
 ![Scene made by the Godot plugin](docs/screenshots/m10-godot-plugin-scene.jpg)
 
+## How close to reality
+
+Measured against independent reference data ([docs/fidelity.md](docs/fidelity.md), scripts in `tools/fidelity`).
+Numbers marked *circular* compare with the same data the level was built from: they show that the
+data is used correctly, not an independent error.
+
+| What | Reference | OSM and defaults only | With open data the CLI loads |
+|---|---|---|---|
+| Building heights, Bratislava old town | Slovak lidar DMP 2.0 | MAE 4.55 m, 29.8 % within 2 m | `--surface-model` with a lidar surface: MAE 0.35 m, 93.5 % within 2 m (*circular*) |
+| Building heights, central Rotterdam | 3DBAG LoD2 | MAE 5.45 m, 27.7 % within 2 m | surveyed LoD2 walls and roofs replace 493 of 540 buildings (*circular*) |
+| Roof type (flat or pitched), Rotterdam | 3DBAG LoD2 | 71.6 % agree | surveyed roofs where LoD2 exists (NL, Bavaria, Switzerland) |
+| Roof colour, Vienna / Brno / Bratislava | orthophotos | median delta E 27.2 / 33.1 / 37.2 | 1.2 / 1.0 / 1.4 (98 % within delta E 10) |
+| Street trees, Vienna | city tree register | 83.9 % found within 3 m, height MAE 4.2 m | register trees: 100 %, height MAE 1.0 m (*circular*) |
+| Junctions, Bratislava old town | manual review of 50 | 8 % wrong | 6 % wrong (tracks at platforms, one small gap) |
+| Farmland, Austria | INVEKOS parcels | one farmland surface | real field borders and crop colours |
+
+Nothing is invented where nothing is mapped: no generated street trees, lamps, markings or
+shop fronts; markings, power lines, stops and fields appear only where mapped or surveyed.
+
+![Fields from INVEKOS parcels, Lower Austria, Godot](docs/screenshots/m25-godot-austria-fields.png)
+![Road markings, stop lines and turn arrows from OSM tags](docs/screenshots/m24-markings.jpg)
+
 ## Screenshots
 
 ![Old town, Blender example file](docs/screenshots/m10-blender-example.jpg)

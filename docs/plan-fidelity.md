@@ -77,6 +77,7 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 
 - meshopt (opt-in per profile) and LOD siblings for large levels; KTX2 only if an engine needs it.
 - Docs, fidelity report in the README, release 3.0 after the owner agrees.
+- 2026-12-06: meshopt and LOD extensions decided against (ADR 0027: Godot and Blender cannot read them); fidelity table in the README. Waiting for the owner to agree to release 3.0.
 - Done when: release published with the fidelity numbers.
 
 ## Order and owner decisions
