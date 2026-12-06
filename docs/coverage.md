@@ -28,3 +28,4 @@ sources; the regional ones replace estimates with surveyed data where they cover
 | field parcels | INVEKOS Schläge (AMA) | Austria | CC BY 4.0 AT |
 | building heights | DMP 1G surface model (ČÚZK) | Czech Republic | ČÚZK open data, no conditions |
 | building heights | DOM1 surface model NRW (lidar, 1 m) | North Rhine-Westphalia | dl-de/zero-2.0 |
+| building heights | swissSURFACE3D Raster (lidar, 0.5 m) | Switzerland | swisstopo open geodata |

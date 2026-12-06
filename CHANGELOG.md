@@ -12,7 +12,8 @@ follow [Semantic Versioning](https://semver.org/).
   against the state's LoD2 (ADR 0030, `tools/fidelity/heights_citygml.py`). Czech Republic from
   the ČÚZK DMP 1G point clouds: Ostrava MAE 3.26 m -> 1.38 m, within 2 m 45 % -> 79 % against
   the city's 3D building model (`tools/fidelity/heights_shp.py`). Small buildings (up to
-  60 m2) are now measured too.
+  60 m2) are now measured too. Switzerland from swissSURFACE3D Raster where swissBUILDINGS3D
+  does not match a building.
 - Field boundaries anywhere on Earth: Fields of The World global predictions (CC BY 4.0) read
   by range requests where no surveyed register covers the area; 98.8 % of predicted field area
   lies on real parcels in the Austrian reference (ADR 0029, `tools/fidelity/fields.py`).

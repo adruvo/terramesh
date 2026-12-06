@@ -24,12 +24,15 @@ national surface model can be fetched per area.
   rasterised to 1 m (highest point per cell), empty cells up to 3 m from a point filled with
   the mean of their neighbours. Read with the `las` crate (MIT) and its `laz` backend
   (Apache-2.0).
+- Third source: Switzerland swissSURFACE3D Raster (0.5 m lidar COG per km2 in LV95, about
+  13 MB, swisstopo open geodata), tiles found through the STAC API by bbox, newest year per
+  tile. In Switzerland swissBUILDINGS3D replaces matched buildings afterwards (ADR 0024), so the
+  surface model fills in the buildings LoD2 does not match.
 - At most 400 tiles (km2) per run; larger areas keep tag and default heights.
 - Footprints up to 60 m2 (garages, sheds) are shrunk by 0.5 m instead of 1 m and need 4
   samples instead of 12; before, 96 % of the unmeasured buildings were under 60 m2.
-- Further sources are entries in the registry plus a tile function: Austria, Switzerland
-  (swissSURFACE3D raster, LV95 is already supported), Netherlands (AHN, RD New is already
-  supported), other German states.
+- Further sources are entries in the registry plus a tile function: Austria, Netherlands (AHN,
+  RD New is already supported), other German states.
 
 ## Validation
 
@@ -60,3 +63,12 @@ LOD 2.3 (photogrammetric, S-JTSK multipatch, `tools/fidelity/heights_shp.py`), 2
 ## Consequences
 
 The fixtures use `--dem`, so their output and the determinism hash are unchanged.
+
+Switzerland, Zurich-West (8.500,47.385,8.512,47.393, flat): the Rust measurement agrees with an
+independent Python measurement on the same tiles (90.4 % within 2 m, median -0.13 m), but both
+differ from our swissBUILDINGS3D heights by a median of -2.4 m (only 21 % within 2 m; OSM
+heights 64 %). Our LoD2 height is the roof top above the lowest GroundSurface vertex, and the
+LoD2 epoch differs from the 2024 lidar (a 72 m LoD2 tower is 21 m in the lidar). Whether
+swissBUILDINGS3D ground surfaces sit below the terrain, making our Swiss LoD2 buildings too
+tall, is open and checked in M29.
+

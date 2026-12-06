@@ -313,6 +313,18 @@ pub const SOURCES: &[Source] = &[
         needs: "",
     },
     Source {
+        id: "ch-swisssurface3d",
+        kind: Kind::SurfaceModel,
+        region: "Switzerland",
+        area: [5.9, 45.8, 10.5, 47.85],
+        matching: Match::Overlaps,
+        name: "swissSURFACE3D Raster (lidar, 0.5 m)",
+        licence: "swisstopo open geodata",
+        attribution: "© swisstopo, swissSURFACE3D Raster",
+        host: "data.geo.admin.ch",
+        needs: "",
+    },
+    Source {
         id: "ftw",
         kind: Kind::Fields,
         region: "World (predicted boundaries, no crops)",

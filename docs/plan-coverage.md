@@ -55,7 +55,7 @@ ESA WorldCover, CHMv2 canopy). These global sets lift the defaults everywhere:
   height MAE without tags drops in two non-European reference cities (measured against open
   lidar or LoD2 there, e.g. New York or Brisbane).
 
-## M28 - Building heights from national surface models (NRW and Czech Republic done 2026-12-06, ADR 0030)
+## M28 - Building heights from national surface models (NRW, Czech Republic, Switzerland done 2026-12-06, ADR 0030)
 
 The largest measured error left (heights MAE 4.5 m without a surface model, 0.35 m with one).
 Read open lidar surface models (DSM) and terrain models (DTM) automatically for the area and
@@ -142,6 +142,9 @@ before and after go into `docs/fidelity.md`.
   floated out of the level, e.g. a 400 m industrial hall in Ostrava (18.233,49.797,18.253,49.808).
   They are now cut at the chunk edge (`tm_geom::building::clip_to_chunks`); buildings fully
   outside are dropped from the map, so manifest counts no longer include them.
+
+- Open: swissBUILDINGS3D heights in our pipeline are a median 2.4 m above two independent
+  lidar measurements in Zurich-West (ADR 0030); check the LoD2 ground reference in M29.
 
 ## Open questions for the owner
 

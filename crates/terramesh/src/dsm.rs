@@ -9,6 +9,8 @@
 //!   map sheet (2.5 x 2 km) in S-JTSK, listed in the ČÚZK ATOM feed with a lon/lat
 //!   polygon each; rasterised here to 1 m (highest point per cell, gaps up to 3 m
 //!   filled from neighbours).
+//! - `ch-swisssurface3d`: swissSURFACE3D Raster, 0.5 m Cloud-optimised GeoTIFF per
+//!   1 km tile in LV95, found through swisstopo's STAC API (newest year per tile).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -49,6 +51,7 @@ pub fn apply(
         let read = match src.id {
             "nrw-dom1" => nrw(cache, window),
             "cz-dmp1g" => czech(cache, window),
+            "ch-swisssurface3d" => swiss(cache, window),
             _ => continue,
         };
         match read {
@@ -165,6 +168,69 @@ fn czech(cache: &Cache, window: &Bbox) -> anyhow::Result<Option<(Surface, usize)
         Surface::from_grid(crs, x0, y1, 1.0, 1.0, w, grid),
         sheets.len(),
     )))
+}
+
+fn swiss(cache: &Cache, window: &Bbox) -> anyhow::Result<Option<(Surface, usize)>> {
+    const STAC: &str =
+        "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swisssurface3d-raster/items";
+    // Tile id ("2682-1247") -> (year, GeoTIFF URL), newest year wins.
+    let mut tiles: HashMap<String, (u32, String)> = HashMap::new();
+    let mut url = format!(
+        "{STAC}?bbox={:.5},{:.5},{:.5},{:.5}&limit=100",
+        window.min_lon, window.min_lat, window.max_lon, window.max_lat
+    );
+    for page in 0.. {
+        if page * 100 > MAX_TILES * 8 {
+            anyhow::bail!("too many swissSURFACE3D items");
+        }
+        let key = format!("dsm/ch/stac/{}.json", tm_cache::key(&[url.as_bytes()]));
+        let p = cache.fetch(&url, &key, INDEX_TTL)?;
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(p)?)?;
+        for f in v["features"].as_array().into_iter().flatten() {
+            let Some(id) = f["id"].as_str() else { continue };
+            // swisssurface3d-raster_<year>_<tile>
+            let mut parts = id.rsplitn(3, '_');
+            let (Some(tile), Some(year)) = (parts.next(), parts.next().and_then(|y| y.parse::<u32>().ok()))
+            else {
+                continue;
+            };
+            let href = f["assets"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(_, a)| a["href"].as_str())
+                .find(|h| h.ends_with(".tif"));
+            if let Some(h) = href
+                && tiles.get(tile).is_none_or(|(y, _)| year > *y)
+            {
+                tiles.insert(tile.to_string(), (year, h.to_string()));
+            }
+        }
+        match v["links"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|l| l["rel"].as_str() == Some("next"))
+            .and_then(|l| l["href"].as_str())
+        {
+            Some(next) => url = next.to_string(),
+            None => break,
+        }
+    }
+    if tiles.len() > MAX_TILES {
+        anyhow::bail!("{} surface tiles, more than {MAX_TILES}", tiles.len());
+    }
+    let mut list: Vec<(String, (u32, String))> = tiles.into_iter().collect();
+    list.sort();
+    let mut parts = Vec::new();
+    for (tile, (year, href)) in &list {
+        let path = cache.fetch(href, &format!("dsm/ch/{year}_{tile}.tif"), TTL)?;
+        if let Some(s) = read_surface(&path, window, Some(2056))? {
+            parts.push(s);
+        }
+    }
+    let n = parts.len();
+    Ok(mosaic(parts).map(|s| (s, n)))
 }
 
 /// Fill empty cells from the mean of their filled neighbours, `passes` times
