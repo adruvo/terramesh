@@ -55,7 +55,7 @@ ESA WorldCover, CHMv2 canopy). These global sets lift the defaults everywhere:
   height MAE without tags drops in two non-European reference cities (measured against open
   lidar or LoD2 there, e.g. New York or Brisbane).
 
-## M28 - Building heights from national surface models (NRW done 2026-12-06, ADR 0030)
+## M28 - Building heights from national surface models (NRW and Czech Republic done 2026-12-06, ADR 0030)
 
 The largest measured error left (heights MAE 4.5 m without a surface model, 0.35 m with one).
 Read open lidar surface models (DSM) and terrain models (DTM) automatically for the area and
@@ -135,6 +135,11 @@ road surface colour per road segment.
 M27 first (it makes every later source cheap to add and shows coverage), then M27b (the
 whole world gains), M28 (largest measured error in Europe), M29, M30, M31, M32, M33, M34. Each milestone is shipped on its own; numbers
 before and after go into `docs/fidelity.md`.
+
+## Known issues found on the way
+
+- Ostrava (18.233,49.797,18.253,49.808): a long grey bar reaches out of the level at the
+  south-west corner, also without measured heights (pre-existing, to fix next).
 
 ## Open questions for the owner
 

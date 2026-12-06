@@ -301,6 +301,18 @@ pub const SOURCES: &[Source] = &[
         needs: "",
     },
     Source {
+        id: "cz-dmp1g",
+        kind: Kind::SurfaceModel,
+        region: "Czech Republic",
+        area: [12.09, 48.55, 18.86, 51.06],
+        matching: Match::Overlaps,
+        name: "DMP 1G surface model (ČÚZK)",
+        licence: "ČÚZK open data, no conditions",
+        attribution: "© ČÚZK, Digitální model povrchu ČR 1. generace (DMP 1G)",
+        host: "openzu.cuzk.cz",
+        needs: "",
+    },
+    Source {
         id: "ftw",
         kind: Kind::Fields,
         region: "World (predicted boundaries, no crops)",

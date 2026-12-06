@@ -263,6 +263,22 @@ impl LocalSampler<'_> {
 }
 
 impl Surface {
+    /// A surface from a grid: `x0, y0` the projected top-left corner, `sx, sy`
+    /// the pixel size, rows from the top, NaN for no data.
+    pub fn from_grid(crs: Crs, x0: f64, y0: f64, sx: f64, sy: f64, w: usize, data: Vec<f32>) -> Surface {
+        let h = data.len() / w.max(1);
+        Surface {
+            crs,
+            x0,
+            y0,
+            sx,
+            sy,
+            w,
+            h,
+            data,
+        }
+    }
+
     /// A sampler for local points near `at` (see [`LocalSampler`]).
     pub fn near(&self, proj: &tm_core::Projection, at: tm_core::Local) -> LocalSampler<'_> {
         const D: f64 = 100.0;
@@ -452,6 +468,17 @@ pub fn mosaic(parts: Vec<Surface>) -> Option<Surface> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn krovak_matches_las_coordinates() {
+        // ČÚZK DMP 1G sheet BENE09 (EPSG:5514): lon/lat corner 49.7764, 14.6982 lies
+        // inside the sheet's LAS bounds x -727500..-725000, y -1080000..-1078000.
+        let (x, y) = Crs::from_epsg(5514).unwrap().forward(14.71, 49.786);
+        assert!(
+            (-727_500.0..-725_000.0).contains(&x) && (-1_080_000.0..-1_078_000.0).contains(&y),
+            "{x} {y}"
+        );
+    }
+
     #[test]
     fn mosaic_places_tiles() {
         let tile = |x0: f64, v: f32| Surface {

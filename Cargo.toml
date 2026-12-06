@@ -36,6 +36,7 @@ png = "0.18"
 flate2 = "1"
 parquet = { version = "60", default-features = false, features = ["zstd"] }
 bytes = "1"
+las = { version = "0.11", features = ["laz"] }
 quick-xml = "0.42"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 image-webp = "0.2"

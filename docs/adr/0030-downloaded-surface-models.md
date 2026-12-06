@@ -18,10 +18,18 @@ national surface model can be fetched per area.
 - First source: North Rhine-Westphalia DOM1 (1 m lidar, ETRS89 / UTM 32N, 1 km GeoTIFF tiles,
   dl-de/zero-2.0), tile names from the server's XML index (cached 30 days, newest year per
   tile). A 1.5 km area needs 6 tiles (17 MB, cached a year), measuring takes about 7 s.
+- Second source: Czech DMP 1G (ČÚZK ATOM, "no conditions apply"), LAZ point clouds per SM5
+  sheet (2.5 x 2 km, about 3 MB, roughly one point per 5 m2) in S-JTSK. The sheet list with a
+  lon/lat polygon per sheet comes from the ATOM feed (24 MB, cached 90 days). Points are
+  rasterised to 1 m (highest point per cell), empty cells up to 3 m from a point filled with
+  the mean of their neighbours. Read with the `las` crate (MIT) and its `laz` backend
+  (Apache-2.0).
 - At most 400 tiles (km2) per run; larger areas keep tag and default heights.
-- Further sources are entries in the registry plus a tile function: Czech DMP 1G (LAZ point
-  clouds, needs a LAZ reader), Austria, Switzerland (swissSURFACE3D raster, LV95 is already
-  supported), Netherlands (AHN, RD New is already supported), other German states.
+- Footprints up to 60 m2 (garages, sheds) are shrunk by 0.5 m instead of 1 m and need 4
+  samples instead of 12; before, 96 % of the unmeasured buildings were under 60 m2.
+- Further sources are entries in the registry plus a tile function: Austria, Switzerland
+  (swissSURFACE3D raster, LV95 is already supported), Netherlands (AHN, RD New is already
+  supported), other German states.
 
 ## Validation
 
@@ -36,6 +44,18 @@ building model, not from the DOM raster), Cologne old town 6.950,50.935,6.965,50
 | of which measured | 2222 | 0.00 m | 1.51 m | 84.0 % |
 
 The rest are buildings too small or missing in the DOM (157 defaults, 117 tagged).
+
+With the small-footprint rule: all 80.6 % within 2 m (MAE 1.76 m), 2456 measured.
+
+Czech Republic, Ostrava (18.233,49.797,18.253,49.808) against the city's own 3D building model
+LOD 2.3 (photogrammetric, S-JTSK multipatch, `tools/fidelity/heights_shp.py`), 2384 buildings:
+
+| Heights from | Bias | Mean abs error | Within 2 m |
+|---|---|---|---|
+| OSM tags and defaults | 0.85 m | 3.26 m | 45.4 % |
+| DMP 1G, 1 m shrink and 12 samples (992 measured) | 0.89 m | 2.31 m | 59.4 % |
+| DMP 1G with the small-footprint rule (1867 measured) | -0.04 m | 1.38 m | 79.4 % |
+| of which measured | -0.49 m | 0.87 m | 89.1 % |
 
 ## Consequences
 

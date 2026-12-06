@@ -161,5 +161,17 @@ Cologne old town against NRW LoD2 (independent of the DOM raster), 2496 building
 | OSM tags and defaults | -1.93 m | 4.83 m | 30.1 % |
 | DOM1 NRW, downloaded per area | 0.09 m | 1.75 m | 79.0 % (measured masses: 84.0 %) |
 
+With footprints up to 60 m2 measured too (0.5 m shrink, 4 samples): 80.6 % within 2 m.
+
+Ostrava against the city's 3D building model LOD 2.3, 2384 buildings
+(`tools/fidelity/heights_shp.py`):
+
+| Heights from | Bias | Mean abs error | Within 2 m |
+|---|---|---|---|
+| OSM tags and defaults | 0.85 m | 3.26 m | 45.4 % |
+| DMP 1G (ČÚZK), downloaded per area | -0.04 m | 1.38 m | 79.4 % (measured masses: 89.1 %) |
+
+![Ostrava with measured heights, Godot](screenshots/m28-ostrava-godot.png)
+![Ostrava with measured heights, Blender](screenshots/m28-ostrava-blender.png)
 ![Cologne with measured heights, Blender](screenshots/m28-koeln-blender.png)
 ![Cologne with measured heights, Godot](screenshots/m28-koeln-godot.png)

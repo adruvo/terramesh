@@ -17,6 +17,11 @@ use tm_mapdata::{MapData, Provenance};
 const SHRINK_M: f64 = 1.0;
 /// Fewest usable samples for a measurement.
 const MIN_SAMPLES: usize = 12;
+/// Footprints up to this area (m2: garages, sheds) are shrunk by half as much and
+/// need fewer samples, otherwise almost none of them is measured (ADR 0030).
+const SMALL_M2: f64 = 60.0;
+const SMALL_SHRINK_M: f64 = 0.5;
+const SMALL_MIN_SAMPLES: usize = 4;
 /// Outer radius of the ground ring around a footprint, metres.
 const RING_M: f64 = 8.0;
 /// Sample spacing on the ground ring, metres.
@@ -78,6 +83,12 @@ pub fn building_heights(
             let Some(r) = m.footprint.bounding_rect() else {
                 return 0;
             };
+            let small = m.footprint.unsigned_area() <= SMALL_M2;
+            let (shrink, min_samples) = if small {
+                (SMALL_SHRINK_M, SMALL_MIN_SAMPLES)
+            } else {
+                (SHRINK_M, MIN_SAMPLES)
+            };
             // About 1500 roof samples are enough for the 90th percentile.
             let step = step.max((m.footprint.unsigned_area() / 1500.0).sqrt());
             // Roof samples inside the shrunk footprint, ground samples in a ring
@@ -93,11 +104,11 @@ pub fn building_heights(
                 while x < r.max().x {
                     let pt = Point::new(x, y);
                     if m.footprint.contains(&pt)
-                        && Euclidean.distance(m.footprint.exterior(), &pt) > SHRINK_M
+                        && Euclidean.distance(m.footprint.exterior(), &pt) > shrink
                         && m.footprint
                             .interiors()
                             .iter()
-                            .all(|i| Euclidean.distance(i, &pt) > SHRINK_M)
+                            .all(|i| Euclidean.distance(i, &pt) > shrink)
                     {
                         let s = sample(x, y);
                         if s.is_finite() {
@@ -143,7 +154,7 @@ pub fn building_heights(
                     s - ground
                 })
                 .collect();
-            if v.len() < MIN_SAMPLES {
+            if v.len() < min_samples {
                 return 0;
             }
             let k = ((v.len() as f64 * 0.9) as usize).min(v.len() - 1);

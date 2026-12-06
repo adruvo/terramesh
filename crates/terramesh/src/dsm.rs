@@ -5,6 +5,10 @@
 //! Sources (registry kind `SurfaceModel`):
 //! - `nrw-dom1`: North Rhine-Westphalia DOM1, 1 km GeoTIFF tiles in ETRS89 / UTM 32N,
 //!   listed in an XML index (`dom1_32_<east km>_<north km>_1_nw_<year>.tif`).
+//! - `cz-dmp1g`: Czech DMP 1G, LAZ point clouds (about one point per 5 m2) per SM5
+//!   map sheet (2.5 x 2 km) in S-JTSK, listed in the ČÚZK ATOM feed with a lon/lat
+//!   polygon each; rasterised here to 1 m (highest point per cell, gaps up to 3 m
+//!   filled from neighbours).
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -44,6 +48,7 @@ pub fn apply(
     for src in tm_core::sources::for_area(tm_core::sources::Kind::SurfaceModel, bbox) {
         let read = match src.id {
             "nrw-dom1" => nrw(cache, window),
+            "cz-dmp1g" => czech(cache, window),
             _ => continue,
         };
         match read {
@@ -102,6 +107,139 @@ fn nrw(cache: &Cache, window: &Bbox) -> anyhow::Result<Option<(Surface, usize)>>
     Ok(mosaic(parts).map(|s| (s, n)))
 }
 
+fn czech(cache: &Cache, window: &Bbox) -> anyhow::Result<Option<(Surface, usize)>> {
+    const FEED: &str = "https://atom.cuzk.cz/DMP1G-SJTSK/DMP1G-SJTSK.xml";
+    const DATA: &str = "https://openzu.cuzk.cz/opendata/DMP1G/epsg-5514";
+    let feed = cache.fetch(FEED, "dsm/cz/feed.xml", Duration::from_secs(90 * 24 * 3600))?;
+    let sheets: Vec<(String, Bbox)> = cz_sheets(&std::fs::read_to_string(feed)?)
+        .into_iter()
+        .filter(|(_, b)| {
+            b.min_lon < window.max_lon
+                && b.max_lon > window.min_lon
+                && b.min_lat < window.max_lat
+                && b.max_lat > window.min_lat
+        })
+        .collect();
+    if sheets.is_empty() {
+        return Ok(None);
+    }
+    if sheets.len() * 5 > MAX_TILES {
+        anyhow::bail!("{} map sheets, too large an area", sheets.len());
+    }
+    let crs = Crs::from_epsg(5514).expect("Krovak");
+    // Grid over the window's projected extent, 1 m, top-left origin.
+    let (mut x0, mut x1, mut y0, mut y1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for fx in [0.0, 0.5, 1.0] {
+        for fy in [0.0, 0.5, 1.0] {
+            let (x, y) = crs.forward(
+                window.min_lon + fx * (window.max_lon - window.min_lon),
+                window.min_lat + fy * (window.max_lat - window.min_lat),
+            );
+            (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+        }
+    }
+    let (x0, y1) = (x0.floor() - 2.0, y1.ceil() + 2.0);
+    let (w, h) = ((x1 - x0).ceil() as usize + 3, (y1 - y0).ceil() as usize + 3);
+    let mut grid = vec![f32::NAN; w * h];
+    for (code, _) in &sheets {
+        let path = cache.fetch(&format!("{DATA}/{code}.zip"), &format!("dsm/cz/{code}.zip"), TTL)?;
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path)?)?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_index(0)?, &mut bytes)?;
+        let mut reader = las::Reader::new(std::io::Cursor::new(bytes))?;
+        let pts = reader.read_all()?;
+        for ((px, py), pz) in pts.x().zip(pts.y()).zip(pts.z()) {
+            let (c, r) = ((px - x0).floor(), (y1 - py).floor());
+            if c < 0.0 || r < 0.0 || c >= w as f64 || r >= h as f64 {
+                continue;
+            }
+            let cell = &mut grid[r as usize * w + c as usize];
+            let z = pz as f32;
+            if cell.is_nan() || z > *cell {
+                *cell = z;
+            }
+        }
+    }
+    fill_gaps(&mut grid, w, 3);
+    Ok(Some((
+        Surface::from_grid(crs, x0, y1, 1.0, 1.0, w, grid),
+        sheets.len(),
+    )))
+}
+
+/// Fill empty cells from the mean of their filled neighbours, `passes` times
+/// (each pass reaches one cell further).
+fn fill_gaps(g: &mut [f32], w: usize, passes: usize) {
+    let h = g.len() / w;
+    for _ in 0..passes {
+        let src = g.to_vec();
+        for r in 0..h {
+            for c in 0..w {
+                if !src[r * w + c].is_nan() {
+                    continue;
+                }
+                let (mut s, mut n) = (0.0f32, 0u32);
+                for (dr, dc) in [
+                    (-1i64, -1i64),
+                    (-1, 0),
+                    (-1, 1),
+                    (0, -1),
+                    (0, 1),
+                    (1, -1),
+                    (1, 0),
+                    (1, 1),
+                ] {
+                    let (rr, cc) = (r as i64 + dr, c as i64 + dc);
+                    if rr >= 0 && cc >= 0 && (rr as usize) < h && (cc as usize) < w {
+                        let v = src[rr as usize * w + cc as usize];
+                        if !v.is_nan() {
+                            s += v;
+                            n += 1;
+                        }
+                    }
+                }
+                if n > 0 {
+                    g[r * w + c] = s / n as f32;
+                }
+            }
+        }
+    }
+}
+
+/// (sheet code, lon/lat box) of every entry of the ČÚZK ATOM feed.
+fn cz_sheets(xml: &str) -> Vec<(String, Bbox)> {
+    xml.split("<entry>")
+        .skip(1)
+        .filter_map(|e| {
+            let code = e
+                .split("<inspire_dls:spatial_dataset_identifier_code>")
+                .nth(1)?
+                .split('<')
+                .next()?
+                .rsplit('_')
+                .next()?
+                .to_string();
+            let poly: Vec<f64> = e
+                .split("<georss:polygon>")
+                .nth(1)?
+                .split('<')
+                .next()?
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            let lats = poly.iter().step_by(2);
+            let lons = poly.iter().skip(1).step_by(2);
+            let b = Bbox {
+                min_lat: lats.clone().copied().fold(f64::MAX, f64::min),
+                max_lat: lats.copied().fold(f64::MIN, f64::max),
+                min_lon: lons.clone().copied().fold(f64::MAX, f64::min),
+                max_lon: lons.copied().fold(f64::MIN, f64::max),
+            };
+            (poly.len() >= 8 && code.chars().all(|c| c.is_ascii_alphanumeric())).then_some((code, b))
+        })
+        .collect()
+}
+
 /// Tile (east km, north km) -> file name, from the NRW index (newest year wins).
 fn nrw_names(xml: &str) -> HashMap<(i64, i64), String> {
     let mut out: HashMap<(i64, i64), String> = HashMap::new();
@@ -136,6 +274,36 @@ mod tests {
         let m = nrw_names(xml);
         assert_eq!(m.len(), 2);
         assert_eq!(m[&(280, 5652)], "dom1_32_280_5652_1_nw_2024.tif");
+    }
+
+    #[test]
+    fn czech_feed_entries() {
+        let xml = "<feed><entry><inspire_dls:spatial_dataset_identifier_code>CZ-00025712-CUZK_DMP1G-SJTSK_BENE09</inspire_dls:spatial_dataset_identifier_code>
+            <georss:polygon>49.7764 14.6982 49.7764 14.7363 49.7972 14.7363 49.7972 14.6982 49.7764 14.6982</georss:polygon></entry></feed>";
+        let s = cz_sheets(xml);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].0, "BENE09");
+        assert!((s[0].1.min_lon - 14.6982).abs() < 1e-9 && (s[0].1.max_lat - 49.7972).abs() < 1e-9);
+    }
+
+    #[test]
+    fn gaps_filled_from_neighbours() {
+        let mut g = vec![
+            1.0,
+            f32::NAN,
+            3.0,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+        ];
+        fill_gaps(&mut g, 3, 1);
+        assert_eq!(g[1], 2.0);
+        assert!(g[7].is_nan());
+        fill_gaps(&mut g, 3, 1);
+        assert!(g.iter().all(|v| v.is_finite()));
     }
 
     #[test]
