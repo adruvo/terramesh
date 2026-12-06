@@ -7,7 +7,7 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Provenance of building heights and trees in `manifest.json`; fidelity tools for building heights
-  (lidar) and trees (city register), `docs/fidelity.md`.
+  (lidar), trees (city register) and roof colours (orthophoto), `docs/fidelity.md` (ADR 0020).
 
 ### Fixed
 - Trees with a tagged `height` were 10-40 % too low.

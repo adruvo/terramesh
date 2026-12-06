@@ -286,7 +286,24 @@ fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
     let read_box = args.input.bbox.buffered(args.input.buffer);
     let osm = parse(acquire(&args.input, cache, read_box)?, read_box, cache)?;
     let map = tm_mapdata::build(&osm, args.input.bbox, args.input.buffer, &style);
-    let gj = tm_mapdata::geojson::to_geojson(&map);
+    let mut gj = tm_mapdata::geojson::to_geojson(&map);
+    // Resolved roof colour per mass (same order as the building features), for tools/fidelity.
+    let colours: Vec<String> = map
+        .buildings
+        .iter()
+        .flat_map(|b| {
+            b.masses
+                .iter()
+                .map(move |m| tm_geom::building::roof_colour(b.osm_id, m))
+        })
+        .map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"))
+        .collect();
+    if let Some(fs) = gj["features"].as_array_mut() {
+        let buildings = fs.iter_mut().filter(|f| f["properties"]["layer"] == "building");
+        for (f, c) in buildings.zip(&colours) {
+            f["properties"]["roof_colour"] = c.clone().into();
+        }
+    }
     std::fs::write(&args.out, serde_json::to_vec(&gj)?)
         .with_context(|| format!("writing {}", args.out.display()))?;
     println!("{}", map.summary());

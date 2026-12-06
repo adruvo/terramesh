@@ -10,12 +10,12 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - Licences: only open data that allows a redistributed derived level; every source used goes into CREDITS.txt; dl-de/by and CC BY data stay attributed per layer; no imagery is stored in exports, only derived values.
 - Milestone rules of [plan.md](plan.md) apply (done-when list, docs, benchmark, Godot and Blender screenshots, ADR, commit and push).
 
-## M19 - Fidelity report (measure first) - in progress
+## M19 - Fidelity report (measure first) - done 2026-12-06 (ADR 0020)
 
 - Done 2026-12-06: provenance per building mass (`height_source`) and tree (`source`), counts in `manifest.json`. Old town: building heights 1728 tagged, 1011 default (37 %); trees 1243 mapped, 369 modelled, 29 tagged. Rural (live canopy): 1575 of 1582 building heights default (99.6 %); 247,450 trees measured.
 - Done 2026-12-06: building heights vs lidar (SK DMP 2.0), `tools/fidelity/heights.py`, baseline in [fidelity.md](fidelity.md): mean abs error 5.25 m, tagged buildings too low by 3.7 m. Provenance counts in the CI snapshot.
 - Done 2026-12-06: trees vs the Vienna register (`tools/fidelity/trees.py`, `--debug` writes `debug/trees.json`): 83.9 % found within 3 m, height inside class 36.8 %; fixed the tagged tree height scale.
-- Open: roof colour vs orthophoto.
+- Done 2026-12-06: roof colour vs basemap.at orthophoto (`tools/fidelity/roofs.py`): delta E median 27.9, pitched roofs too red and dark. Rural lidar check not possible yet (LOT28 surface model unpublished): rural baseline is the provenance count. Screenshots `docs/screenshots/m19-*`.
 
 - `tools/fidelity`: per fixture and test city, compare the level with independent references: building height vs national nDSM (SK, CZ), roof colour vs orthophoto, tree positions and heights vs a city register (Vienna), ground class vs orthophoto. Output: error metrics plus the share of values by provenance (tag, measured, model, default).
 - Provenance fields in the manifest (per building and tree, counts per chunk).

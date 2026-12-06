@@ -52,3 +52,27 @@ the register lacks are private and park trees outside its scope. Fixed while mea
 tree height scaled the model by height / 12 m instead of the model's own height, so tagged trees
 came out 10-40 % too low (in class 33.8 % -> 36.8 %). The remaining error is between OSM `height`
 and the register; M23 (register adapter, crown width) targets it.
+
+## Roof colour vs orthophoto (baseline 2026-12-06)
+
+Reference: basemap.at orthophoto, zoom 19 (about 0.3 m, CC BY 4.0); same Vienna area.
+`tools/fidelity/roofs.py` with `terramesh inspect` output (`roof_colour`): per building mass the
+median of the brighter half of the orthophoto pixels inside the footprint shrunk by 1.5 m,
+compared with the generated base colour as CIE76 delta E. Only derived numbers are kept, no
+imagery. Caveat: the orthophoto includes sun and exposure, so a small difference remains even
+for a perfect colour; the number is for comparing versions.
+
+| | Value |
+|---|---|
+| Building masses | 1590 (806 tiles) |
+| Delta E median / mean | 27.9 / 27.8 |
+| Within delta E 10 | 8.3 % |
+| Lightness bias (generated - photo) | -13.8 |
+| Flat / gabled / hipped roofs, median delta E | 11.8 / 31.4 / 31.7 |
+
+Finding: flat roofs are close; pitched roofs use the red tile palette, while Vienna's inner
+districts are mostly grey and dark (metal, slate, weathered tiles). M22 replaces the palette with
+the photo colour where an open orthophoto exists.
+
+![Vienna, Godot](screenshots/m19-vienna-godot.png)
+![Vienna, Blender](screenshots/m19-vienna-blender.png)

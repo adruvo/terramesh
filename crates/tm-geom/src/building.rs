@@ -127,6 +127,24 @@ const ROOF_TILES: [[u8; 3]; 5] = [
     [138, 86, 64],
 ];
 
+/// Roof colour of a mass (sRGB): `roof:colour`, else the default for its roof
+/// material, varied by the building's OSM id. Also used by tools/fidelity.
+pub fn roof_colour(building_id: i64, m: &Mass) -> [u8; 3] {
+    let seed = hash(building_id);
+    let roof_style = roof_style(m.roof.shape == RoofShape::Flat, m.roof.material.as_deref());
+    m.roof
+        .colour
+        .as_deref()
+        .and_then(parse_colour)
+        .unwrap_or(match roof_style {
+            RoofStyle::Flat => [118, 116, 112],
+            RoofStyle::Tiles => ROOF_TILES[((seed >> 8) % ROOF_TILES.len() as u64) as usize],
+            RoofStyle::Metal if m.roof.material.as_deref() == Some("copper") => [96, 150, 128],
+            RoofStyle::Metal => [150, 153, 156],
+            RoofStyle::Slate => [84, 88, 96],
+        })
+}
+
 fn hash(id: i64) -> u64 {
     let mut h = (id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     h ^= h >> 31;
@@ -391,18 +409,7 @@ pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(Ma
             _ => PLASTER[(seed % PLASTER.len() as u64) as usize],
         });
         let roof_style = roof_style(m.roof.shape == RoofShape::Flat, m.roof.material.as_deref());
-        let roof_colour = m
-            .roof
-            .colour
-            .as_deref()
-            .and_then(parse_colour)
-            .unwrap_or(match roof_style {
-                RoofStyle::Flat => [118, 116, 112],
-                RoofStyle::Tiles => ROOF_TILES[((seed >> 8) % ROOF_TILES.len() as u64) as usize],
-                RoofStyle::Metal if m.roof.material.as_deref() == Some("copper") => [96, 150, 128],
-                RoofStyle::Metal => [150, 153, 156],
-                RoofStyle::Slate => [84, 88, 96],
-            });
+        let roof_colour = roof_colour(b.osm_id, m);
         put(MatKey::Facade(FacadeStyle::Shop, quantise(wall_colour)), shop);
         put(MatKey::Facade(style, quantise(wall_colour)), walls);
         put(MatKey::Roof(roof_style, quantise(roof_colour)), roof);
