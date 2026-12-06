@@ -33,6 +33,9 @@ pub enum Crs {
     RdNew,
     /// Swiss LV95 (EPSG:2056) by swisstopo's approximate formulas (about 1 m).
     Lv95,
+    /// ETRS89-extended / LAEA Europe (EPSG:3035), ellipsoidal Lambert azimuthal
+    /// equal-area (Snyder), GRS80 taken as WGS84.
+    LaeaEurope,
 }
 
 impl Crs {
@@ -48,6 +51,7 @@ impl Crs {
             5514 | 8353 | 2065 => Some(Crs::KrovakEastNorth),
             28992 | 7415 => Some(Crs::RdNew),
             2056 => Some(Crs::Lv95),
+            3035 => Some(Crs::LaeaEurope),
             32601..=32660 => Some(utm(code - 32600)),
             25828..=25838 => Some(utm(code - 25800)),
             3040..=3049 => Some(utm(code - 3040 + 28)),
@@ -71,6 +75,7 @@ impl Crs {
                     + 119.79 * p.powi(3);
                 (e, n)
             }
+            Crs::LaeaEurope => laea_europe(lon, lat),
             Crs::RdNew => {
                 let (blon, blat) = wgs84_to_bessel(lon, lat, &RD_HELMERT);
                 oblique_stereographic(blon, blat)
@@ -114,6 +119,27 @@ fn tm_forward(lon: f64, lat: f64, lon0: f64, k0: f64, false_e: f64) -> (f64, f64
                 + (61.0 - 58.0 * t + t * t + 600.0 * cc - 330.0 * ep2) * a.powi(6) / 720.0));
     let false_n = if lat < 0.0 { 10_000_000.0 } else { 0.0 };
     (x + false_e, y + false_n)
+}
+
+/// EPSG:3035: centre 52 N 10 E, false easting 4 321 000 m, northing 3 210 000 m.
+fn laea_europe(lon: f64, lat: f64) -> (f64, f64) {
+    let e2 = WGS84_F * (2.0 - WGS84_F);
+    let e = e2.sqrt();
+    let q = |phi: f64| {
+        let s = phi.sin();
+        (1.0 - e2) * (s / (1.0 - e2 * s * s) - (1.0 / (2.0 * e)) * ((1.0 - e * s) / (1.0 + e * s)).ln())
+    };
+    let qp = q(std::f64::consts::FRAC_PI_2);
+    let rq = WGS84_A * (qp / 2.0).sqrt();
+    let phi0 = 52f64.to_radians();
+    let beta0 = (q(phi0) / qp).asin();
+    let d = WGS84_A * phi0.cos() / ((1.0 - e2 * phi0.sin().powi(2)).sqrt() * rq * beta0.cos());
+    let beta = (q(lat.to_radians()) / qp).asin();
+    let dl = (lon - 10.0).to_radians();
+    let b = rq * (2.0 / (1.0 + beta0.sin() * beta.sin() + beta0.cos() * beta.cos() * dl.cos())).sqrt();
+    let x = 4_321_000.0 + b * d * beta.cos() * dl.sin();
+    let y = 3_210_000.0 + (b / d) * (beta0.cos() * beta.sin() - beta0.sin() * beta.cos() * dl.cos());
+    (x, y)
 }
 
 const BESSEL_A: f64 = 6_377_397.155;
@@ -556,5 +582,15 @@ mod tests {
             let (x, y) = c.forward(lon, lat);
             assert!((x - ex).hypot(y - ey) < 1.0, "{lon},{lat}: {x} {y} vs {ex} {ey}");
         }
+    }
+
+    #[test]
+    fn laea_matches_proj() {
+        // pyproj 3.6, EPSG:4326 -> EPSG:3035.
+        let (x, y) = Crs::from_epsg(3035).unwrap().forward(16.37, 48.21);
+        assert!(
+            (x - 4_793_982.420).abs() < 0.01 && (y - 2_808_914.514).abs() < 0.01,
+            "{x} {y}"
+        );
     }
 }

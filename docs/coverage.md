@@ -26,6 +26,7 @@ sources; the regional ones replace estimates with surveyed data where they cover
 | roof colours | SWISSIMAGE (swisstopo) | Switzerland | swisstopo open geodata |
 | field parcels | Fields of The World, global predictions 2nd edition | World (predicted boundaries, no crops) | CC BY 4.0 |
 | field parcels | INVEKOS Schläge (AMA) | Austria | CC BY 4.0 AT |
+| building heights | BEV ALS DSM (lidar, 1 m) | Austria | CC BY 4.0 |
 | building heights | DMP 1G surface model (ČÚZK) | Czech Republic | ČÚZK open data, no conditions |
 | building heights | DOM1 surface model NRW (lidar, 1 m) | North Rhine-Westphalia | dl-de/zero-2.0 |
 | building heights | swissSURFACE3D Raster (lidar, 0.5 m) | Switzerland | swisstopo open geodata |

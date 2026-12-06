@@ -325,6 +325,18 @@ pub const SOURCES: &[Source] = &[
         needs: "",
     },
     Source {
+        id: "at-als-dsm",
+        kind: Kind::SurfaceModel,
+        region: "Austria",
+        area: [9.5, 46.37, 17.17, 49.02],
+        matching: Match::Overlaps,
+        name: "BEV ALS DSM (lidar, 1 m)",
+        licence: "CC BY 4.0",
+        attribution: "Datenquelle: BEV, ALS DSM",
+        host: "data.bev.gv.at",
+        needs: "",
+    },
+    Source {
         id: "ftw",
         kind: Kind::Fields,
         region: "World (predicted boundaries, no crops)",

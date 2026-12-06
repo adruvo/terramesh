@@ -55,7 +55,7 @@ ESA WorldCover, CHMv2 canopy). These global sets lift the defaults everywhere:
   height MAE without tags drops in two non-European reference cities (measured against open
   lidar or LoD2 there, e.g. New York or Brisbane).
 
-## M28 - Building heights from national surface models (NRW, Czech Republic, Switzerland done 2026-12-06, ADR 0030)
+## M28 - Building heights from national surface models (NRW, Czech Republic, Switzerland done 2026-12-06, Austria 2026-12-07, ADR 0030)
 
 The largest measured error left (heights MAE 4.5 m without a surface model, 0.35 m with one).
 Read open lidar surface models (DSM) and terrain models (DTM) automatically for the area and

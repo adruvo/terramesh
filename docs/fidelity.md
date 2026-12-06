@@ -171,6 +171,20 @@ Ostrava against the city's 3D building model LOD 2.3, 2384 buildings
 | OSM tags and defaults | 0.85 m | 3.26 m | 45.4 % |
 | DMP 1G (ČÚZK), downloaded per area | -0.04 m | 1.38 m | 79.4 % (measured masses: 89.1 %) |
 
+Zurich-West against our swissBUILDINGS3D heights, 278 buildings: OSM 64 % within 2 m,
+swissSURFACE3D 27 %, median -2.4 m. An independent Python measurement on the same tiles
+agrees with ours (90 % within 2 m), so the gap is between lidar and our LoD2 heights; open,
+see ADR 0030.
+
+Vienna against OSM `height` tags (no independent 3D reference reachable, ADR 0030):
+
+| Area | Buildings | Median | Mean abs error | Within 2 m |
+|---|---|---|---|---|
+| Innere Stadt | 883 | -0.12 m | 2.46 m | 74.0 % |
+| Favoriten | 479 | +0.56 m | 2.93 m | 46.8 % |
+
+![Vienna with BEV ALS DSM heights, Godot](screenshots/m28-wien-godot.png)
+![Vienna with BEV ALS DSM heights, Blender](screenshots/m28-wien-blender.png)
 ![Ostrava with measured heights, Godot](screenshots/m28-ostrava-godot.png)
 ![Ostrava with measured heights, Blender](screenshots/m28-ostrava-blender.png)
 ![Cologne with measured heights, Blender](screenshots/m28-koeln-blender.png)

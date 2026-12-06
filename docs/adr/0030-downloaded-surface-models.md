@@ -28,11 +28,19 @@ national surface model can be fetched per area.
   13 MB, swisstopo open geodata), tiles found through the STAC API by bbox, newest year per
   tile. In Switzerland swissBUILDINGS3D replaces matched buildings afterwards (ADR 0024), so the
   surface model fills in the buildings LoD2 does not match.
+- Fourth source: Austria BEV ALS DSM (1 m, CC BY 4.0). BEV publishes one Cloud-optimised
+  BigTIFF per 50 km tile in EPSG:3035 (6-9 GB each), so only the internal tiles over the area
+  are read with HTTP range requests (one request per row of internal tiles, plus the matching
+  slices of the offset and byte-count arrays). The 2025 mosaic uses 512 px tiles, LZW and the
+  floating-point predictor (TIFF predictor 3), both handled; the newest yearly mosaic
+  (`<year>0915/`) is found by probing a Vienna tile, a 404 is cached for 30 days. ETRS89-LAEA
+  (EPSG:3035) was added to the projections (matches PROJ to 1 cm). A 1 km2 area in Vienna
+  downloads about 10 MB.
 - At most 400 tiles (km2) per run; larger areas keep tag and default heights.
 - Footprints up to 60 m2 (garages, sheds) are shrunk by 0.5 m instead of 1 m and need 4
   samples instead of 12; before, 96 % of the unmeasured buildings were under 60 m2.
-- Further sources are entries in the registry plus a tile function: Austria, Netherlands (AHN,
-  RD New is already supported), other German states.
+- Further sources are entries in the registry plus a tile function: Netherlands (AHN, RD New
+  is already supported), other German states.
 
 ## Validation
 
@@ -71,4 +79,12 @@ heights 64 %). Our LoD2 height is the roof top above the lowest GroundSurface ve
 LoD2 epoch differs from the 2024 lidar (a 72 m LoD2 tower is 21 m in the lidar). Whether
 swissBUILDINGS3D ground surfaces sit below the terrain, making our Swiss LoD2 buildings too
 tall, is open and checked in M29.
+
+Austria, Vienna: no independent 3D reference was reachable (the city's building-body WFS
+FMZKBKMOGD answered with a server error on 2026-12-07, and the LoD2 roof model has no direct
+download), so measured heights were compared with OSM `height` tags, which are mapped
+independently of the BEV lidar: Innere Stadt (16.365,48.205,16.378,48.213) 883 buildings,
+median -0.12 m, MAE 2.46 m, 74 % within 2 m; Favoriten (16.395,48.175,16.41,48.185) 479
+buildings, median +0.56 m, MAE 2.93 m, 47 % within 2 m. The near-zero median shows the
+georeference and decoding are right; the spread is mostly in the OSM tags.
 

@@ -29,6 +29,7 @@ flate2.workspace = true
 parquet.workspace = true
 bytes.workspace = true
 las.workspace = true
+weezl.workspace = true
 quick-xml.workspace = true
 zip.workspace = true
 anyhow.workspace = true

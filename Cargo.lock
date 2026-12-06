@@ -4473,6 +4473,7 @@ dependencies = [
  "tm-pipeline",
  "tracing",
  "tracing-subscriber",
+ "weezl",
  "zip",
 ]
 

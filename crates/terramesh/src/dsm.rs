@@ -11,6 +11,10 @@
 //!   filled from neighbours).
 //! - `ch-swisssurface3d`: swissSURFACE3D Raster, 0.5 m Cloud-optimised GeoTIFF per
 //!   1 km tile in LV95, found through swisstopo's STAC API (newest year per tile).
+//! - `at-als-dsm`: Austria BEV ALS DSM, 1 m, one Cloud-optimised BigTIFF per 50 km
+//!   tile in ETRS89-LAEA (several GB each); only the internal 64 x 64 tiles over the
+//!   area are read by HTTP range requests, one request per tile row. The newest
+//!   yearly mosaic (`<year>0915/`) is found by probing.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -52,6 +56,7 @@ pub fn apply(
             "nrw-dom1" => nrw(cache, window),
             "cz-dmp1g" => czech(cache, window),
             "ch-swisssurface3d" => swiss(cache, window),
+            "at-als-dsm" => austria(cache, window),
             _ => continue,
         };
         match read {
@@ -233,6 +238,300 @@ fn swiss(cache: &Cache, window: &Bbox) -> anyhow::Result<Option<(Surface, usize)
     Ok(mosaic(parts).map(|s| (s, n)))
 }
 
+/// Projected bounds (xmin, ymin, xmax, ymax) of a lon/lat window.
+fn projected(crs: Crs, window: &Bbox) -> [f64; 4] {
+    let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for (lon, lat) in [
+        (window.min_lon, window.min_lat),
+        (window.max_lon, window.min_lat),
+        (window.min_lon, window.max_lat),
+        (window.max_lon, window.max_lat),
+    ] {
+        let (x, y) = crs.forward(lon, lat);
+        b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+    }
+    b
+}
+
+fn austria(cache: &Cache, window: &Bbox) -> anyhow::Result<Option<(Surface, usize)>> {
+    const BASE: &str = "https://data.bev.gv.at/download/ALS/DSM";
+    const TILE: f64 = 50_000.0;
+    let b = projected(Crs::LaeaEurope, window);
+    if (b[2] - b[0]) * (b[3] - b[1]) / 1e6 > MAX_TILES as f64 {
+        anyhow::bail!("area larger than {MAX_TILES} km2");
+    }
+    let date = bev_date(cache, BASE)?;
+    let mut parts = Vec::new();
+    for n in (b[1] / TILE).floor() as i64..=(b[3] / TILE).floor() as i64 {
+        for e in (b[0] / TILE).floor() as i64..=(b[2] / TILE).floor() as i64 {
+            let name = format!("ALS_DSM_CRS3035RES50000mN{}E{}", n * 50_000, e * 50_000);
+            let url = format!("{BASE}/{date}/{name}.tif");
+            match read_bigtiff(cache, &url, &format!("dsm/at/{date}/{name}"), b) {
+                Ok(Some(s)) => parts.push(s),
+                Ok(None) => {}
+                Err(e)
+                    if e.downcast_ref::<tm_cache::CacheError>()
+                        .is_some_and(|c| matches!(c, tm_cache::CacheError::NotFound(_))) => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    let n = parts.len();
+    Ok(mosaic(parts).map(|s| (s, n)))
+}
+
+/// The newest yearly mosaic folder: probes `<year>0915/` from next year back to 2022.
+fn bev_date(cache: &Cache, base: &str) -> anyhow::Result<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let year = 1970 + now / 31_556_952;
+    for y in (2022..=year + 1).rev() {
+        let date = format!("{y}0915");
+        // A Vienna tile, present in every mosaic.
+        let url = format!("{base}/{date}/ALS_DSM_CRS3035RES50000mN2800000E4750000.tif");
+        match cache.fetch_range(&url, 0, 16, &format!("dsm/at/probe_{date}.bin"), INDEX_TTL) {
+            Ok(_) => return Ok(date),
+            Err(tm_cache::CacheError::NotFound(_)) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    anyhow::bail!("no BEV ALS DSM mosaic found")
+}
+
+/// Read the part of a tiled, single-band float32 little-endian BigTIFF (pixel is
+/// area; none, LZW or deflate; no or floating-point predictor) inside projected
+/// bounds `b`.
+fn read_bigtiff(cache: &Cache, url: &str, key: &str, b: [f64; 4]) -> anyhow::Result<Option<Surface>> {
+    use rayon::prelude::*;
+    use std::io::Read;
+    let u16_at = |d: &[u8], o: usize| u16::from_le_bytes([d[o], d[o + 1]]);
+    let u64_at = |d: &[u8], o: usize| u64::from_le_bytes(d[o..o + 8].try_into().expect("8 bytes"));
+    let head = cache.fetch_range(url, 0, 16, &format!("{key}/head.bin"), TTL)?;
+    anyhow::ensure!(
+        head.len() == 16 && head[..4] == [73, 73, 43, 0],
+        "not a little-endian BigTIFF"
+    );
+    let ifd_at = u64_at(&head, 8);
+    let ifd = cache.fetch_range(url, ifd_at, 8 + 40 * 20 + 8, &format!("{key}/ifd.bin"), TTL)?;
+    let n = u64_at(&ifd, 0) as usize;
+    anyhow::ensure!(ifd.len() >= 8 + n * 20, "short IFD");
+    // tag -> (type, count, inline value bytes)
+    let mut tags: HashMap<u16, (u16, u64, [u8; 8])> = HashMap::new();
+    for k in 0..n {
+        let e = 8 + 20 * k;
+        tags.insert(
+            u16_at(&ifd, e),
+            (
+                u16_at(&ifd, e + 2),
+                u64_at(&ifd, e + 4),
+                ifd[e + 12..e + 20].try_into().expect("8 bytes"),
+            ),
+        );
+    }
+    let scalar = |tag: u16, default: u64| -> u64 {
+        match tags.get(&tag) {
+            Some((3, _, v)) => u64::from(u16::from_le_bytes([v[0], v[1]])),
+            Some((4, _, v)) => u64::from(u32::from_le_bytes(v[..4].try_into().expect("4 bytes"))),
+            Some((16, _, v)) => u64::from_le_bytes(*v),
+            _ => default,
+        }
+    };
+    // Values of more than 8 bytes, read where the entry points.
+    let external = |tag: u16, size: u64| -> anyhow::Result<Vec<u8>> {
+        let (_, count, v) = tags
+            .get(&tag)
+            .ok_or_else(|| anyhow::anyhow!("TIFF tag {tag} missing"))?;
+        let len = count * size;
+        if len <= 8 {
+            return Ok(v[..len as usize].to_vec());
+        }
+        Ok(cache.fetch_range(
+            url,
+            u64::from_le_bytes(*v),
+            len,
+            &format!("{key}/tag{tag}.bin"),
+            TTL,
+        )?)
+    };
+    let (w, h) = (scalar(256, 0) as usize, scalar(257, 0) as usize);
+    let (tw, th) = (scalar(322, 0) as usize, scalar(323, 0) as usize);
+    let comp = scalar(259, 1);
+    let float_predictor = scalar(317, 1) == 3;
+    anyhow::ensure!(
+        scalar(258, 0) == 32
+            && scalar(339, 1) == 3
+            && scalar(277, 1) == 1
+            && matches!(scalar(317, 1), 1 | 3)
+            && matches!(comp, 1 | 5 | 8)
+            && tw > 0
+            && th > 0,
+        "unsupported BigTIFF layout"
+    );
+    let f64s = |d: Vec<u8>| -> Vec<f64> {
+        d.as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| f64::from_le_bytes(*c))
+            .collect()
+    };
+    let scale = f64s(external(33550, 8)?);
+    let tie = f64s(external(33922, 8)?);
+    anyhow::ensure!(scale.len() >= 2 && tie.len() >= 6, "no georeference");
+    let nodata: Option<f32> = external(42113, 1).ok().and_then(|d| {
+        String::from_utf8_lossy(&d)
+            .trim_end_matches('\0')
+            .trim()
+            .parse()
+            .ok()
+    });
+    let (sx, sy) = (scale[0], scale[1]);
+    let (x0, y0) = (tie[3] - tie[0] * sx, tie[4] + tie[1] * sy);
+    let c0 = ((b[0] - x0) / sx).floor().max(0.0) as usize;
+    let c1 = (((b[2] - x0) / sx).ceil().max(0.0) as usize).min(w);
+    let r0 = ((y0 - b[3]) / sy).floor().max(0.0) as usize;
+    let r1 = (((y0 - b[1]) / sy).ceil().max(0.0) as usize).min(h);
+    if c0 >= c1 || r0 >= r1 {
+        return Ok(None);
+    }
+    let per_row = w.div_ceil(tw);
+    let (tx0, tx1) = (c0 / tw, (c1 - 1) / tw);
+    let (offs_ty, offs_at) = {
+        let (ty, _, v) = tags.get(&324).ok_or_else(|| anyhow::anyhow!("no tile offsets"))?;
+        (*ty, u64::from_le_bytes(*v))
+    };
+    let (cnts_ty, cnts_at) = {
+        let (ty, _, v) = tags
+            .get(&325)
+            .ok_or_else(|| anyhow::anyhow!("no tile byte counts"))?;
+        (*ty, u64::from_le_bytes(*v))
+    };
+    // Entries tx0..=tx1 of tile row `ty` of an offsets or counts array.
+    let entries = |at: u64, ty_code: u16, row: usize, name: &str| -> anyhow::Result<Vec<u64>> {
+        let size = if ty_code == 16 { 8 } else { 4 };
+        let first = (row * per_row + tx0) as u64;
+        let d = cache.fetch_range(
+            url,
+            at + first * size,
+            (tx1 - tx0 + 1) as u64 * size,
+            &format!("{key}/{name}{row}_{tx0}_{tx1}.bin"),
+            TTL,
+        )?;
+        Ok(d.chunks_exact(size as usize)
+            .map(|c| {
+                if size == 8 {
+                    u64::from_le_bytes(c.try_into().expect("8 bytes"))
+                } else {
+                    u64::from(u32::from_le_bytes(c.try_into().expect("4 bytes")))
+                }
+            })
+            .collect())
+    };
+    let (cw, ch) = (c1 - c0, r1 - r0);
+    let rows: Vec<usize> = (r0 / th..=(r1 - 1) / th).collect();
+    let decoded = rows
+        .par_iter()
+        .map(|&ty| -> anyhow::Result<(usize, Vec<Option<Vec<f32>>>)> {
+            let offs = entries(offs_at, offs_ty, ty, "o")?;
+            let cnts = entries(cnts_at, cnts_ty, ty, "c")?;
+            let present: Vec<usize> = (0..offs.len()).filter(|&i| cnts[i] > 0).collect();
+            let Some(start) = present.iter().map(|&i| offs[i]).min() else {
+                return Ok((ty, vec![None; offs.len()]));
+            };
+            let end = present.iter().map(|&i| offs[i] + cnts[i]).max().unwrap_or(start);
+            anyhow::ensure!(end - start <= 64 << 20, "tile row too large");
+            let raw = cache.fetch_range(
+                url,
+                start,
+                end - start,
+                &format!("{key}/r{ty}_{tx0}_{tx1}.bin"),
+                TTL,
+            )?;
+            let tiles = (0..offs.len())
+                .map(|i| -> anyhow::Result<Option<Vec<f32>>> {
+                    if cnts[i] == 0 {
+                        return Ok(None);
+                    }
+                    let a = (offs[i] - start) as usize;
+                    let part = raw
+                        .get(a..a + cnts[i] as usize)
+                        .ok_or_else(|| anyhow::anyhow!("short tile row"))?;
+                    let bytes = match comp {
+                        5 => weezl::decode::Decoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8)
+                            .decode(part)?,
+                        8 => {
+                            let mut out = Vec::new();
+                            flate2::read::ZlibDecoder::new(part).read_to_end(&mut out)?;
+                            out
+                        }
+                        _ => part.to_vec(),
+                    };
+                    let mut v: Vec<f32> = if float_predictor {
+                        unpredict_f32(bytes, tw)
+                    } else {
+                        bytes
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|c| f32::from_le_bytes(*c))
+                            .collect()
+                    };
+                    v.resize(tw * th, f32::NAN);
+                    Ok(Some(v))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            Ok((ty, tiles))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let mut data = vec![f32::NAN; cw * ch];
+    for (ty, tiles) in decoded {
+        for (i, tile) in tiles.into_iter().enumerate() {
+            let Some(tile) = tile else { continue };
+            let tx = tx0 + i;
+            for r in 0..th {
+                let gy = ty * th + r;
+                if gy < r0 || gy >= r1 {
+                    continue;
+                }
+                for c in 0..tw {
+                    let gx = tx * tw + c;
+                    if gx < c0 || gx >= c1 {
+                        continue;
+                    }
+                    let v = tile[r * tw + c];
+                    if v.is_finite() && Some(v) != nodata && v.abs() < 1e20 {
+                        data[(gy - r0) * cw + (gx - c0)] = v;
+                    }
+                }
+            }
+        }
+    }
+    Ok(Some(Surface::from_grid(
+        Crs::LaeaEurope,
+        x0 + c0 as f64 * sx,
+        y0 - r0 as f64 * sy,
+        sx,
+        sy,
+        cw,
+        data,
+    )))
+}
+
+/// Undo the TIFF floating-point predictor (3) for rows of `w` float32 values:
+/// bytes are differenced along the row, and each row holds the four byte planes
+/// of its values one after the other, most significant first.
+fn unpredict_f32(mut bytes: Vec<u8>, w: usize) -> Vec<f32> {
+    let mut out = Vec::with_capacity(bytes.len() / 4);
+    for row in bytes.chunks_exact_mut(4 * w) {
+        for i in 1..row.len() {
+            row[i] = row[i].wrapping_add(row[i - 1]);
+        }
+        out.extend((0..w).map(|i| f32::from_be_bytes([row[i], row[w + i], row[2 * w + i], row[3 * w + i]])));
+    }
+    out
+}
+
 /// Fill empty cells from the mean of their filled neighbours, `passes` times
 /// (each pass reaches one cell further).
 fn fill_gaps(g: &mut [f32], w: usize, passes: usize) {
@@ -388,5 +687,22 @@ mod tests {
                 .all(|&(e, n)| (354..=358).contains(&e) && (5642..=5646).contains(&n)),
             "{t:?}"
         );
+    }
+
+    #[test]
+    fn float_predictor_undone() {
+        let vals = [1.5f32, -2.25, 400.125];
+        let w = vals.len();
+        // Encode as libtiff does: byte planes (MSB first), then differences.
+        let mut row = vec![0u8; 4 * w];
+        for (i, v) in vals.iter().enumerate() {
+            for (k, b) in v.to_be_bytes().iter().enumerate() {
+                row[k * w + i] = *b;
+            }
+        }
+        for i in (1..row.len()).rev() {
+            row[i] = row[i].wrapping_sub(row[i - 1]);
+        }
+        assert_eq!(unpredict_f32(row, w), vals);
     }
 }
