@@ -21,12 +21,13 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - Provenance fields in the manifest (per building and tree, counts per chunk).
 - Done when: baseline numbers for old town, rural and one Vienna area are in docs/fidelity.md and CI keeps the provenance counts.
 
-## M20 - Real building heights
+## M20 - Real building heights - done 2026-12-06 (ADR 0021)
 
-- Overture buildings per area (GeoParquet range reads by `bbox`), joined to OSM by `sources[].record_id`; fills `height`, `num_floors`, `roof_shape` where OSM has none, measured sources before ML.
-- Height from national surface models where open (SK DMP, CZ DMP 1G, FR MNH): 90th percentile of nDSM inside the footprint; roof slope and ridge direction fitted where the shape is guessed.
-- EUBUCCO measured rows as a further fallback.
-- Done when: old-town building height error vs nDSM falls by at least half against M19, defaults under 10 % of buildings in SK test areas, CI fixtures within +10 %.
+- Overture buildings: checked, not built: in Slovakia it carries almost no heights (2 of 1780 rural, 144 of 1555 old town), all from OSM and ML.
+- `--surface-model <GeoTIFF>`: measured height per building mass from a national lidar DSM the user downloads once (Slovakia publishes it only per lot). UTM, ETRS89-TM, S-JTSK Krovak, lon/lat; window read in parallel; +0.4 s on 2 km2.
+- Defaults recalibrated on lidar: 3.2 m per storey, 1.5 m ground extra.
+- EUBUCCO: not built (Slovak rows come from OSM and ML).
+- Result: old-town mean abs error 5.25 -> 0.35 m with the lidar file, 4.55 m without; defaults 11 of 1842 masses with the file. CI fixtures unchanged. Roof slope and ridge fitting moved to M21. Screenshots `docs/screenshots/m20-*`.
 
 ## M21 - Real roofs (LoD2)
 

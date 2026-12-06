@@ -1,5 +1,6 @@
 //! Terramesh command line.
 
+mod measure;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -99,6 +100,13 @@ struct GenerateArgs {
     /// Local elevation GeoTIFF(s) in lon/lat; overrides --elevation.
     #[arg(long)]
     dem: Vec<PathBuf>,
+    /// Local surface model GeoTIFF (DSM, e.g. national lidar) for measured
+    /// building heights: UTM, ETRS89-TM, S-JTSK Krovak or lon/lat (ADR 0021).
+    #[arg(long)]
+    surface_model: Option<PathBuf>,
+    /// EPSG code of --surface-model when the file does not carry one.
+    #[arg(long)]
+    surface_epsg: Option<u32>,
     /// Elevation source: mapterhorn (national terrain models where published,
     /// Copernicus GLO-30 elsewhere) or copernicus (GLO-30 only).
     #[arg(long, default_value = "mapterhorn")]
@@ -281,13 +289,10 @@ fn parse(src: Source, read_box: Bbox, cache: &Cache) -> Result<OsmData> {
     })
 }
 
-fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
-    let style = load_style(args.input.style.as_deref())?;
-    let read_box = args.input.bbox.buffered(args.input.buffer);
-    let osm = parse(acquire(&args.input, cache, read_box)?, read_box, cache)?;
-    let map = tm_mapdata::build(&osm, args.input.bbox, args.input.buffer, &style);
-    let mut gj = tm_mapdata::geojson::to_geojson(&map);
-    // Resolved roof colour per mass (same order as the building features), for tools/fidelity.
+/// GeoJSON of the map model with the resolved roof colour per building mass
+/// (same order as the building features), for tools/fidelity.
+fn map_geojson(map: &tm_mapdata::MapData) -> serde_json::Value {
+    let mut gj = tm_mapdata::geojson::to_geojson(map);
     let colours: Vec<String> = map
         .buildings
         .iter()
@@ -304,6 +309,15 @@ fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
             f["properties"]["roof_colour"] = c.clone().into();
         }
     }
+    gj
+}
+
+fn inspect(args: InspectArgs, cache: &Cache) -> Result<()> {
+    let style = load_style(args.input.style.as_deref())?;
+    let read_box = args.input.bbox.buffered(args.input.buffer);
+    let osm = parse(acquire(&args.input, cache, read_box)?, read_box, cache)?;
+    let map = tm_mapdata::build(&osm, args.input.bbox, args.input.buffer, &style);
+    let gj = map_geojson(&map);
     std::fs::write(&args.out, serde_json::to_vec(&gj)?)
         .with_context(|| format!("writing {}", args.out.display()))?;
     println!("{}", map.summary());
@@ -699,6 +713,25 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                     for s in loaded.sources {
                         credits.add(s);
                     }
+                    if let Some(path) = &args.surface_model {
+                        let window = bbox.buffered(settings.buffer_m);
+                        let t_read = std::time::Instant::now();
+                        match tm_elevation::surface::read_surface(path, &window, args.surface_epsg)? {
+                            Some(s) => {
+                                tracing::info!(ms = t_read.elapsed().as_millis() as u64, "surface model read");
+                                let mm = map.as_mut().expect("map built");
+                                let t_m = std::time::Instant::now();
+                                let r = measure::building_heights(mm, &s, &loaded.heightfield, &projection);
+                                tracing::info!(masses = r.masses, offset_m = r.offset_m, ms = t_m.elapsed().as_millis() as u64, "measured building heights");
+                                credits.add(DataSource::Other {
+                                    name: "Building heights".into(),
+                                    attribution: format!("measured from the surface model {}", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()),
+                                });
+                            }
+                            None => tracing::warn!("surface model does not cover the area"),
+                        }
+                    }
+                    let m = map.as_ref().expect("map built");
                     let px = (grid.size / GROUND_TEXEL_M).round() as usize;
                     let spec = ground::Spec {
                         origin,
@@ -981,6 +1014,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             })
                             .collect();
                         std::fs::write(dir.join("trees.json"), serde_json::to_vec(&trees)?)?;
+                        std::fs::write(dir.join("map.geojson"), serde_json::to_vec(&map_geojson(m))?)?;
                     }
                 }
             }

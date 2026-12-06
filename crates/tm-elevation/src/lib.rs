@@ -11,6 +11,7 @@
 pub mod copernicus;
 pub mod mapterhorn;
 pub mod raster;
+pub mod surface;
 
 use std::path::PathBuf;
 

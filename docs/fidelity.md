@@ -76,3 +76,16 @@ the photo colour where an open orthophoto exists.
 
 ![Vienna, Godot](screenshots/m19-vienna-godot.png)
 ![Vienna, Blender](screenshots/m19-vienna-blender.png)
+
+## M20: building heights (2026-12-06, ADR 0021)
+
+| Old town | Mean abs error | Within 2 m | Default heights |
+|---|---|---|---|
+| M19 baseline | 5.25 m | 22.6 % | 1011 |
+| New defaults (3.2 m storey, 1.5 m extra) | 4.55 m | 29.8 % | 1011 |
+| `--surface-model` with the DMP 2.0 file (same data as the reference) | 0.35 m | 93.5 % | 11 of 1842 compared |
+
+With the fixture's GLO-30 terrain as `--dem` the ring ground estimate keeps the error at 0.82 m.
+
+![Old town with lidar heights, Godot](screenshots/m20-old-town-lidar-godot.png)
+![Old town with lidar heights, Blender](screenshots/m20-old-town-lidar-blender.png)

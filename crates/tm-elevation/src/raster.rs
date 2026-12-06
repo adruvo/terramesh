@@ -82,7 +82,7 @@ pub fn open3_grid(w: usize, h: usize, data: &mut Vec<f32>) {
     *data = pass(&eroded, false);
 }
 
-fn tiff_err(e: tiff::TiffError) -> ElevationError {
+pub(crate) fn tiff_err(e: tiff::TiffError) -> ElevationError {
     ElevationError::Tiff(e.to_string())
 }
 
@@ -135,6 +135,29 @@ pub fn read_window(path: &Path, window: &Bbox) -> Result<Option<GeoRaster>> {
         return Ok(None);
     }
     let (ow, oh) = (c_max - c_min + 1, r_max - r_min + 1);
+    let data = read_pixels(&mut dec, w, h, (c_min, c_max, r_min, r_max), nodata)?;
+    debug_assert_eq!(data.len(), ow * oh);
+    Ok(Some(GeoRaster {
+        width: ow,
+        height: oh,
+        lon0: lon0 + c_min as f64 * dlon,
+        lat0: lat0 - r_min as f64 * dlat,
+        dlon,
+        dlat,
+        data,
+    }))
+}
+
+/// Decode the pixels `c_min..=c_max`, `r_min..=r_max` of the first image from
+/// the tiles or strips that cover them; nodata and absurd values become NaN.
+pub(crate) fn read_pixels<R: std::io::Read + std::io::Seek>(
+    dec: &mut Decoder<R>,
+    w: usize,
+    #[allow(unused_variables)] h: usize,
+    (c_min, c_max, r_min, r_max): (usize, usize, usize, usize),
+    nodata: Option<f32>,
+) -> Result<Vec<f32>> {
+    let (ow, oh) = (c_max - c_min + 1, r_max - r_min + 1);
     let mut data = vec![f32::NAN; ow * oh];
 
     let (cw, ch) = dec.chunk_dimensions();
@@ -183,13 +206,5 @@ pub fn read_window(path: &Path, window: &Bbox) -> Result<Option<GeoRaster>> {
             }
         }
     }
-    Ok(Some(GeoRaster {
-        width: ow,
-        height: oh,
-        lon0: lon0 + c_min as f64 * dlon,
-        lat0: lat0 - r_min as f64 * dlat,
-        dlon,
-        dlat,
-        data,
-    }))
+    Ok(data)
 }

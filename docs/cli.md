@@ -23,6 +23,8 @@ terramesh generate --bbox 17.100,48.138,17.118,48.150 --out out/old-town
 | `--osm FILE` | download | Local `.osm.pbf`. Without it the smallest Geofabrik extract covering the area is downloaded and cached |
 | `--overpass URL` | | Your own Overpass server instead of a `.osm.pbf` |
 | `--dem FILE` | download | Local elevation GeoTIFF(s) in lon/lat; overrides `--elevation` |
+| `--surface-model FILE` | none | Local surface model GeoTIFF (lidar DSM) for measured building heights: UTM, ETRS89-TM, S-JTSK Krovak or lon/lat ([ADR 0021](adr/0021-measured-building-heights.md)) |
+| `--surface-epsg CODE` | from file | EPSG code of `--surface-model` when the file has none |
 | `--elevation mapterhorn\|copernicus` | mapterhorn | Mapterhorn: national terrain models (1 m LiDAR in SK, AT, DE, CH, PL and more) where published, GLO-30 elsewhere; falls back to Copernicus if unreachable. Copernicus: GLO-30 only |
 | `--style FILE` | built in | Style TOML overriding heights and widths ([assets/styles/default.toml](../assets/styles/default.toml)) |
 | `--buffer M` | 200 | Extra data read around the area so edge features stay whole |

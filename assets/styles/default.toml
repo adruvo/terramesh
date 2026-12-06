@@ -3,8 +3,8 @@
 # most of the world looks. Override any of them with --style <file>.
 
 [building]
-level_height = 3.0        # metres per storey
-ground_extra = 0.5        # extra height of the ground floor and parapet
+level_height = 3.2        # metres per storey (lidar fit, old town: 3.4-3.5; ADR 0021)
+ground_extra = 1.5        # taller ground floor, parapet and roof edge (ADR 0021)
 default_levels = 2
 min_height = 2.5
 

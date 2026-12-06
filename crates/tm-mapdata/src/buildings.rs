@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(m.total_height(), 20.0);
         // Levels.
         let m = mass(&[("building", "apartments"), ("building:levels", "6")], 30.0);
-        assert!((m.wall_top - 18.5).abs() < 1e-9);
+        assert!((m.wall_top - (6.0 * 3.2 + 1.5)).abs() < 1e-9);
         assert_eq!(m.roof.shape, RoofShape::Flat);
         // Small house gets a default gabled roof.
         let m = mass(&[("building", "house")], 10.0);

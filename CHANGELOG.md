@@ -8,6 +8,11 @@ follow [Semantic Versioning](https://semver.org/).
 ### Added
 - Provenance of building heights and trees in `manifest.json`; fidelity tools for building heights
   (lidar), trees (city register) and roof colours (orthophoto), `docs/fidelity.md` (ADR 0020).
+- `--surface-model`: measured building heights from a local lidar surface model (UTM, ETRS89-TM,
+  S-JTSK Krovak), ADR 0021.
+
+### Changed
+- Default storey height 3.2 m and ground floor extra 1.5 m, fitted on lidar (ADR 0021).
 
 ### Fixed
 - Trees with a tagged `height` were 10-40 % too low.
