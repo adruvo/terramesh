@@ -5,6 +5,12 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-06
+
+Levels measured against reality: fidelity report against lidar, LoD2, tree registers and
+orthophotos; surveyed buildings, roof colours, trees, field parcels and street markings from open
+data ([plan-fidelity.md](docs/plan-fidelity.md), [fidelity.md](docs/fidelity.md)).
+
 ### Added
 - Provenance of building heights and trees in `manifest.json`; fidelity tools for building heights
   (lidar), trees (city register) and roof colours (orthophoto), `docs/fidelity.md` (ADR 0020).

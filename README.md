@@ -6,7 +6,7 @@ Terramesh reads OpenStreetMap and elevation data for an area you choose and gene
 
 ![Bratislava old town, generated in about a second](docs/screenshots/orbit.gif)
 
-Version 2.0: command line, desktop app and Godot plugin; levels built from real measured data where it exists. [Install](docs/install.md) ·
+Version 3.0: command line, desktop app and Godot plugin; levels built from real measured and surveyed data where it exists, with measured fidelity. [Install](docs/install.md) ·
 [CLI reference](docs/cli.md) · [Engines](docs/engines.md) · [Data and licences](docs/data-and-licences.md) ·
 [Architecture](docs/architecture.md) · [Plan](docs/plan.md) · [Realism plan](docs/plan-realism.md) · [Fidelity plan](docs/plan-fidelity.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
