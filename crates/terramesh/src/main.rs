@@ -1,5 +1,6 @@
 //! Terramesh command line.
 
+mod colours;
 mod measure;
 use std::path::{Path, PathBuf};
 
@@ -148,6 +149,17 @@ struct GenerateArgs {
     /// paving, gravel, concrete and roofs; procedural = generated ones only.
     #[arg(long, value_enum, default_value_t = Textures::Cc0)]
     textures: Textures,
+    /// Roof colours: ortho = measured from an open national orthophoto where one
+    /// exists (SK, CZ, AT, CH, NL, FR, ES; only the colours are kept, ADR 0022),
+    /// defaults = tags and the style palette. Off with --dem.
+    #[arg(long, value_enum, default_value_t = Colours::Ortho)]
+    colours: Colours,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum Colours {
+    Ortho,
+    Defaults,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -409,13 +421,20 @@ impl Materials {
             MatKey::Roof(RoofStyle::Slate, c) => ("roof_slate", c, tx::Kind::RoofSlate),
         };
         let set = self.texture_set(glb, name, kind);
+        // The bundled roof textures are grey with a mean below 1: divide by it so
+        // the roof shows the intended (tagged, photo or palette) colour (ADR 0022).
+        let mean = match kind {
+            tx::Kind::RoofTiles | tx::Kind::RoofSlate if self.cc0 => tx::cc0_mean_linear(kind),
+            _ => 1.0,
+        };
         let lin = colour.map(|v| {
             let c = v as f32 / 255.0;
-            if c <= 0.04045 {
+            let l = if c <= 0.04045 {
                 c / 12.92
             } else {
                 ((c + 0.055) / 1.055).powf(2.4)
-            }
+            };
+            (l / mean).min(1.0)
         });
         let mut desc = tm_export::MaterialDesc::matte(
             &format!("{name}_{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2]),
@@ -729,6 +748,17 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                                 });
                             }
                             None => tracing::warn!("surface model does not cover the area"),
+                        }
+                    }
+                    if args.colours == Colours::Ortho && args.dem.is_empty() {
+                        let t_c = std::time::Instant::now();
+                        let mm = map.as_mut().expect("map built");
+                        match colours::roof_colours(mm, cache, &bbox, &projection) {
+                            Some(c) => {
+                                tracing::info!(source = c.source.id, tiles = c.tiles, masses = c.masses, ms = t_c.elapsed().as_millis() as u64, "roof colours from orthophoto");
+                                credits.add(c.source.credit());
+                            }
+                            None => tracing::info!("no open orthophoto for this area, roof colours from tags and style"),
                         }
                     }
                     let m = map.as_ref().expect("map built");
@@ -1067,5 +1097,13 @@ fn provenance(
     for i in instances.iter().filter(|i| i.kind.is_tree()) {
         *trees.entry(i.source).or_default() += 1;
     }
-    serde_json::json!({ "building_height": heights, "trees": trees })
+    let mut roofs: BTreeMap<tm_mapdata::Provenance, usize> = BTreeMap::new();
+    for m in map
+        .iter()
+        .flat_map(|m| m.buildings.iter())
+        .flat_map(|b| b.masses.iter())
+    {
+        *roofs.entry(m.roof.colour_source).or_default() += 1;
+    }
+    serde_json::json!({ "building_height": heights, "roof_colour": roofs, "trees": trees })
 }

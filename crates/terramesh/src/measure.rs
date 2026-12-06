@@ -7,7 +7,7 @@
 //! offset between the surface model's datum and our terrain is the most common
 //! difference over the area (open ground is the most common surface).
 
-use geo::{BoundingRect, Contains, Distance, Euclidean, Point};
+use geo::{Area, BoundingRect, Contains, Distance, Euclidean, Point};
 use rayon::prelude::*;
 use tm_core::{Heightfield, Local, Projection};
 use tm_elevation::surface::Surface;
@@ -78,6 +78,8 @@ pub fn building_heights(
             let Some(r) = m.footprint.bounding_rect() else {
                 return 0;
             };
+            // About 1500 roof samples are enough for the 90th percentile.
+            let step = step.max((m.footprint.unsigned_area() / 1500.0).sqrt());
             // Roof samples inside the shrunk footprint, ground samples in a ring
             // around it (the terrain may itself be a surface model, e.g. GLO-30).
             let (mut v, mut ring): (Vec<(f32, f32)>, Vec<f32>) = (Vec::new(), Vec::new());

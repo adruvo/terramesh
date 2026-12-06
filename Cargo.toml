@@ -35,6 +35,7 @@ lz4_flex = "0.14"
 png = "0.18"
 flate2 = "1"
 image-webp = "0.2"
+zune-jpeg = "0.4"
 tiff = { version = "0.11", default-features = false, features = ["deflate", "lzw"] }
 tm-osm = { path = "crates/tm-osm" }
 tm-mapdata = { path = "crates/tm-mapdata" }

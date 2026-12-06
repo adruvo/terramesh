@@ -874,6 +874,7 @@ mod tests {
                 colour: None,
                 material: None,
                 tagged: true,
+                colour_source: Default::default(),
             },
             colour: None,
             material: None,

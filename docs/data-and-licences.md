@@ -18,6 +18,9 @@ fills `asset.copyright` in each GLB with the sources actually used. Ship that te
 | Mapterhorn terrain tiles (default elevation) | per source: national terrain models under CC BY 4.0, Datenlizenz Deutschland, OGD, Licence Ouverte, CC0 and others; GLO-30 elsewhere | The sources of the area, taken from Mapterhorn's coverage index (name, producer, licence, link) |
 | Meta / WRI Canopy Height Map v2 (tree positions and heights) | CC BY 4.0 | Meta and World Resources Institute (WRI) - 2026. Version 2 High Resolution Canopy Height Maps (CHMv2). Source imagery for CHM © 2016 Vantor |
 | ESA WorldCover 10 m 2021 (ground where OSM maps nothing) | CC BY 4.0 | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium |
+| Orthophotos (roof colours only, ADR 0022): ZBGIS (SK), ČÚZK (CZ), basemap.at (AT), PDOK (NL), PNOA (ES) | CC BY 4.0 | Per source in `CREDITS.txt`, e.g. "© GKÚ Bratislava, ÚGKK SR, CC BY 4.0", "Datenquelle: basemap.at" |
+| Orthophotos: SWISSIMAGE (CH), BD ORTHO (FR) | swisstopo open geodata, Licence Ouverte 2.0 | "© swisstopo", "© IGN, BD ORTHO" |
+| User surface model (`--surface-model`, ADR 0021) | the file's own licence (Slovak DMP: CC BY 4.0, © ÚGKK SR) | named in `CREDITS.txt` by file name; the user adds the publisher's line |
 | Copernicus DEM GLO-30 | Copernicus DEM licence (free, attribution) | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA |
 | Your own `--dem` / `--osm` files | yours | as you need |
 
@@ -35,6 +38,7 @@ data itself and publish it, that database must stay ODbL. See
 | Mapterhorn (tiles.mapterhorn.com, download.mapterhorn.com) | CLI, default elevation | Only the tiles of the area at the needed zoom, cached for 30 days; no key, no rate limit stated |
 | Meta Data for Good bucket (dataforgood-fb-data.s3.amazonaws.com) | CLI, canopy trees | Byte ranges of the area only, cached for a year |
 | ESA WorldCover bucket (esa-worldcover.s3.eu-central-1.amazonaws.com) | CLI, land cover | Byte ranges of the area only, cached for a year |
+| Orthophoto tile services (zbgisws.skgeodesy.sk, ags.cuzk.gov.cz, mapsneu.wien.gv.at, wmts.geo.admin.ch, service.pdok.nl, data.geopf.fr, www.ign.es) | CLI, roof colours | Zoom 18 tiles under buildings only, 8 at a time, cached for a year |
 | Copernicus DEM on AWS Open Data | CLI, `--elevation copernicus` or when Mapterhorn is unreachable | Cached per tile |
 | Nominatim (OSM Foundation) | app and Godot plugin search box | One request per search, with a User-Agent, as the usage policy asks |
 | OpenFreeMap tiles | app map | Free, no key; © OpenMapTiles © OpenStreetMap contributors |

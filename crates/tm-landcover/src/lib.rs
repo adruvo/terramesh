@@ -5,6 +5,7 @@
 
 pub mod canopy;
 pub mod cog;
+pub mod ortho;
 pub mod worldcover;
 
 #[derive(Debug, thiserror::Error)]

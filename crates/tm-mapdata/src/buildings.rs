@@ -69,6 +69,9 @@ pub struct Roof {
     pub material: Option<String>,
     /// True when shape or height came from tags, false when from style defaults.
     pub tagged: bool,
+    /// Where `colour` came from (tag, orthophoto, or none: style palette).
+    #[serde(default)]
+    pub colour_source: crate::Provenance,
 }
 
 /// One extruded volume: a whole building, or one `building:part`.
@@ -252,6 +255,11 @@ fn resolve(
             colour: t.get("roof:colour").or(inherit.roof_colour).map(str::to_string),
             material: t.get("roof:material").map(str::to_string),
             tagged: tagged_shape.is_some() || t.has("roof:height") || angle.is_some(),
+            colour_source: if t.get("roof:colour").or(inherit.roof_colour).is_some() {
+                crate::Provenance::Tagged
+            } else {
+                crate::Provenance::Default
+            },
         },
         colour: t
             .get("building:colour")

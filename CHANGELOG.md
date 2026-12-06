@@ -10,9 +10,11 @@ follow [Semantic Versioning](https://semver.org/).
   (lidar), trees (city register) and roof colours (orthophoto), `docs/fidelity.md` (ADR 0020).
 - `--surface-model`: measured building heights from a local lidar surface model (UTM, ETRS89-TM,
   S-JTSK Krovak), ADR 0021.
+- Roof colours measured from open orthophotos (SK, CZ, AT, CH, NL, FR, ES), `--colours`, ADR 0022.
 
 ### Changed
 - Default storey height 3.2 m and ground floor extra 1.5 m, fitted on lidar (ADR 0021).
+- Roof materials compensate the grey texture mean, so roofs show their intended colour.
 
 ### Fixed
 - Trees with a tagged `height` were 10-40 % too low.

@@ -42,6 +42,16 @@ pub fn cc0(kind: Kind) -> Option<[&'static [u8]; 3]> {
     }
 }
 
+/// Mean linear albedo of the neutral (grey) CC0 albedo of `kind`; measured on the
+/// bundled files (`tools/assets/build_cc0.py` normalises them to 0.85 sRGB).
+pub fn cc0_mean_linear(kind: Kind) -> f32 {
+    match kind {
+        Kind::RoofTiles => 0.696,
+        Kind::RoofSlate => 0.653,
+        _ => 1.0,
+    }
+}
+
 /// One procedural material texture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {

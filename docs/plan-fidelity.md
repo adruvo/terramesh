@@ -35,12 +35,13 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - Chimneys and dormers only from LoD2 or tags; lift the flat rule for large courtyard blocks where the skeleton works; glass curtain walls from `building:material=glass`; cornices on tagged historic buildings.
 - Done when: a Munich, a Rotterdam and a Zurich area show real roofs in Godot and Blender, roof-shape agreement with LoD2 measured in the fidelity report.
 
-## M22 - Real colours from orthophotos
+## M22 - Real colours from orthophotos - done 2026-12-06 (ADR 0022)
 
-- Shared WMTS/XYZ fetcher with a source registry (area polygon, URL, zoom, attribution): AT, CZ, CH, NL, FR, ES and the open German states first; SK through EPSG:5514 (S-JTSK) tile maths.
-- Roof colour per building (bright-half median in the shrunk footprint), ground tint per texel, pitches, parking and roads; WorldCover Sentinel-2 composite as global ground fallback; tile-to-tile gain correction.
-- `--colours ortho|defaults`; only derived colours go into the export.
-- Done when: roof colour error vs orthophoto falls clearly against M19 in AT, CZ and SK areas; tiles fetched only where needed; live-data run cost stated in the ADR.
+- Source registry with SK (ZBGIS WMS as EPSG:3857 tiles, no S-JTSK maths needed), CZ, AT, CH, NL, FR, ES; zoom 18 tiles only under buildings, cached.
+- Roof colour per mass (bright-half median in the footprint shrunk by 1.5 m); photo wins over tags; `--colours ortho|defaults`; only colours are exported.
+- Roof material factor compensates the grey texture mean.
+- Result: delta E median Vienna 27.2 -> 1.2, Brno 33.1 -> 1.0, Bratislava 37.2 -> 1.4; cached runs +40-70 ms, first run 2-6 s of downloads per km2.
+- Moved to M25: ground tint per texel, pitches, parking and road surface, WorldCover Sentinel-2 fallback, tile gain correction. Open: German state sources (Bayern, NRW URLs to fix). Screenshots `docs/screenshots/m22-*`.
 
 ## M23 - Trees as they are
 
@@ -62,6 +63,7 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - fiboa field parcels with crop type (CC0/CC BY sets only) for real field borders and crop textures.
 - Small Woody Features (hedgerows) when an anonymous route is confirmed.
 - Coastline robustness for gaps inside the area; water depth tint, optional transparency per profile, shore line.
+- From M22: ground tint per texel from orthophotos (WorldCover Sentinel-2 composite as global fallback), pitches, parking, road surface colour, gain correction between tiles.
 - Done when: a CZ or AT farmland area shows its real field pattern; a broken-coastline test passes.
 
 ## M26 - Export and release 3.0

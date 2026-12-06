@@ -89,3 +89,20 @@ With the fixture's GLO-30 terrain as `--dem` the ring ground estimate keeps the 
 
 ![Old town with lidar heights, Godot](screenshots/m20-old-town-lidar-godot.png)
 ![Old town with lidar heights, Blender](screenshots/m20-old-town-lidar-blender.png)
+
+## M22: roof colours from orthophotos (2026-12-06, ADR 0022)
+
+Delta E median against the orthophoto at zoom 19, masses inside the area (`roofs.py` with a bbox):
+
+| Area | Source | Defaults | Photo colours | Within delta E 10 |
+|---|---|---|---|---|
+| Vienna (Ring) | basemap.at | 27.2 | 1.2 | 9.6 % -> 98.9 % |
+| Brno centre | ČÚZK | 33.1 | 1.0 | 3.3 % -> 98.7 % |
+| Bratislava old town | ZBGIS | 37.2 | 1.4 | 0.4 % -> 97.5 % |
+
+Input and reference are the same photo (zoom 18 and 19): this checks the method. Coverage
+89-98 % of masses; small parts keep the palette.
+
+![Vienna with photo roof colours, Godot](screenshots/m22-vienna-godot.png)
+![Bratislava with photo roof colours and lidar heights, Godot](screenshots/m22-old-town-godot.png)
+![Bratislava, Blender](screenshots/m22-old-town-blender.png)

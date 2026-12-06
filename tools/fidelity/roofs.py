@@ -6,7 +6,9 @@ Per building mass: orthophoto colour = median of the brighter half of the pixels
 inside the footprint shrunk by 1.5 m (shadows, lean); compared with the generated
 base colour (`roof_colour` from `terramesh inspect`) as CIE76 delta E in CIELAB.
 
-  python tools/fidelity/roofs.py <inspect.geojson> <tile_cache_dir> [result.json]
+  python tools/fidelity/roofs.py <inspect.geojson> <tile_cache_dir> [result.json|-] [lon0,lat0,lon1,lat1] [url_template]
+
+With a bbox only masses whose outline centre lies inside it are compared.
 
 Needs numpy, imagecodecs (dev only, not shipped).
 """
@@ -23,10 +25,17 @@ def merc(lon, lat):
     return (lon + 180) / 360 * n, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
 
 
-def tile(cache, tx, ty):
+def tile(cache, tx, ty, url=None):
     p = os.path.join(cache, f"{Z}_{tx}_{ty}.jpeg")
     if not os.path.exists(p):
-        req = urllib.request.Request(URL.format(z=Z, x=tx, y=ty), headers={"User-Agent": "terramesh-fidelity"})
+        u = url or URL
+        if u.startswith("wms:"):  # wms:<GetMap base URL>|<layer>, asked for EPSG:3857 tiles
+            base, layer = u[4:].split("|")
+            r, s = 20037508.342789244, 2 * 20037508.342789244 / 2 ** Z
+            x0, y1 = -r + tx * s, r - ty * s
+            u = (f"{base}?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS={layer}&STYLES=&CRS=EPSG:3857"
+                 f"&BBOX={x0:.3f},{y1 - s:.3f},{x0 + s:.3f},{y1:.3f}&WIDTH=256&HEIGHT=256&FORMAT=image/jpeg")
+        req = urllib.request.Request(u.format(z=Z, x=tx, y=ty), headers={"User-Agent": "terramesh-fidelity"})
         with urllib.request.urlopen(req, timeout=60) as r:
             open(p, "wb").write(r.read())
     return imagecodecs.jpeg8_decode(open(p, "rb").read())
@@ -41,7 +50,8 @@ def lab(rgb):
     return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
 
 
-def main(geojson, cache, out=None):
+def main(geojson, cache, out=None, bbox=None, url=None):
+    box = [float(v) for v in bbox.split(",")] if bbox else None
     os.makedirs(cache, exist_ok=True)
     sys.path.insert(0, os.path.dirname(__file__))
     from heights import _inside, _dist_to_edge
@@ -51,6 +61,12 @@ def main(geojson, cache, out=None):
         p = f["properties"]
         if p.get("layer") != "building" or f["geometry"]["type"] != "Polygon" or "roof_colour" not in p:
             continue
+        ring0 = f["geometry"]["coordinates"][0]
+        if box:
+            lon = sum(c[0] for c in ring0) / len(ring0)
+            lat = sum(c[1] for c in ring0) / len(ring0)
+            if not (box[0] <= lon <= box[2] and box[1] <= lat <= box[3]):
+                continue
         poly = [[merc(*c[:2]) for c in ring] for ring in f["geometry"]["coordinates"]]
         e = np.asarray(poly[0])
         x0, x1, y0, y1 = int(e[:, 0].min()), int(e[:, 0].max()) + 1, int(e[:, 1].min()), int(e[:, 1].max()) + 1
@@ -64,25 +80,25 @@ def main(geojson, cache, out=None):
         for X, Y in zip(xx[m], yy[m]):
             k = (X // 256, Y // 256)
             if k not in tiles:
-                tiles[k] = tile(cache, *k)
+                tiles[k] = tile(cache, *k, url)
             px.append(tiles[k][Y % 256, X % 256, :3])
         px = np.asarray(px, float)
         lum = px @ [0.2126, 0.7152, 0.0722]
         ortho = np.median(px[lum >= np.median(lum)], axis=0)
         h = p["roof_colour"].lstrip("#")
         gen = [int(h[i:i + 2], 16) for i in (0, 2, 4)]
-        rows.append((p.get("roof", "?"), gen, ortho))
+        rows.append((p.get("roof_colour_source", p.get("roof", "?")), gen, ortho))
     gl, ol = lab([r[1] for r in rows]), lab([r[2] for r in rows])
     de = np.linalg.norm(gl - ol, axis=1)
     res = {"reference": "basemap.at orthophoto z19 (CC BY 4.0)", "masses": len(rows), "tiles": len(tiles),
            "delta_e_median": round(float(np.median(de)), 1), "delta_e_mean": round(float(de.mean()), 1),
            "within_de_10": round(float((de <= 10).mean()), 3),
            "lightness_bias": round(float((gl[:, 0] - ol[:, 0]).mean()), 1),
-           "by_roof": {k: {"n": int(sum(1 for r in rows if r[0] == k)),
+           "by_source": {k: {"n": int(sum(1 for r in rows if r[0] == k)),
                            "delta_e_median": round(float(np.median(de[[r[0] == k for r in rows]])), 1)}
                        for k in sorted({r[0] for r in rows})}}
     print(json.dumps(res, indent=1))
-    if out:
+    if out and out != "-":
         open(out, "w").write(json.dumps(res, indent=1) + "\n")
 
 
