@@ -39,8 +39,17 @@ national surface model can be fetched per area.
 - At most 400 tiles (km2) per run; larger areas keep tag and default heights.
 - Footprints up to 60 m2 (garages, sheds) are shrunk by 0.5 m instead of 1 m and need 4
   samples instead of 12; before, 96 % of the unmeasured buildings were under 60 m2.
-- Further sources are entries in the registry plus a tile function: Netherlands (AHN, RD New
-  is already supported), other German states.
+- Further sources are entries in the registry plus a tile function: other German states.
+- Not added, checked 2026-12-07:
+  - Slovakia: ÚGKK publishes DMP 1.0 (1 m, CC BY 4.0) only as one 155 GB ZIP holding a single
+    deflate-compressed 122 GB TIFF, and DMP 2.0 as one ZIP per lot, again a single
+    Deflate64-compressed TIFF, so no part can be read without downloading everything. The
+    INSPIRE WCS (`el__EL.GridCoverage`, EPSG:3046) serves the terrain model only (its maximum
+    next to the 125 m Nivy Tower is 183 m ellipsoidal), and the MAPKA export is interactive.
+    Slovak areas therefore keep OSM heights; a DMP section exported from MAPKA can be passed
+    with `--surface-model` (S-JTSK and ETRS89-TM34 are both supported).
+  - Netherlands: every building already gets surveyed heights from 3DBAG (ADR 0024), which is
+    itself derived from AHN, so an AHN reader would add nothing measurable.
 
 ## Validation
 

@@ -73,6 +73,10 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
   minus ground, as in ADR 0021.
 - Done when: heights within 2 m for at least 80 % of buildings in Vienna and Bratislava without
   a local file (reference: independent LoD2 or lidar points, not the same raster).
+- Result 2026-12-07: Cologne 80.6 % and Ostrava 79.4 % against independent LoD2. Vienna has no
+  reachable independent reference (74 % against OSM tags). Bratislava is not possible without
+  a local file: ÚGKK offers the surface model only as country or lot ZIPs holding one
+  compressed TIFF each (ADR 0030); the Netherlands are covered by 3DBAG.
 
 ## M29 - LoD2 in more regions
 
