@@ -28,6 +28,11 @@ pub enum Crs {
     TransverseMercator { lon0: f64, k0: f64, false_e: f64 },
     /// S-JTSK Krovak East North (EPSG:5514, 8353).
     KrovakEastNorth,
+    /// Amersfoort / RD New (EPSG:28992; 7415 with NAP heights): oblique
+    /// stereographic on Bessel 1841.
+    RdNew,
+    /// Swiss LV95 (EPSG:2056) by swisstopo's approximate formulas (about 1 m).
+    Lv95,
 }
 
 impl Crs {
@@ -41,6 +46,8 @@ impl Crs {
         match code {
             4326 | 4258 => Some(Crs::Geographic),
             5514 | 8353 | 2065 => Some(Crs::KrovakEastNorth),
+            28992 | 7415 => Some(Crs::RdNew),
+            2056 => Some(Crs::Lv95),
             32601..=32660 => Some(utm(code - 32600)),
             25828..=25838 => Some(utm(code - 25800)),
             3040..=3049 => Some(utm(code - 3040 + 28)),
@@ -53,8 +60,23 @@ impl Crs {
         match *self {
             Crs::Geographic => (lon, lat),
             Crs::TransverseMercator { lon0, k0, false_e } => tm_forward(lon, lat, lon0, k0, false_e),
+            Crs::Lv95 => {
+                // swisstopo, "Approximate formulas for the transformation between Swiss
+                // projection coordinates and WGS84".
+                let p = (lat * 3600.0 - 169_028.66) / 10_000.0;
+                let l = (lon * 3600.0 - 26_782.5) / 10_000.0;
+                let e =
+                    2_600_072.37 + 211_455.93 * l - 10_938.51 * l * p - 0.36 * l * p * p - 44.54 * l.powi(3);
+                let n = 1_200_147.07 + 308_807.95 * p + 3_745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p
+                    + 119.79 * p.powi(3);
+                (e, n)
+            }
+            Crs::RdNew => {
+                let (blon, blat) = wgs84_to_bessel(lon, lat, &RD_HELMERT);
+                oblique_stereographic(blon, blat)
+            }
             Crs::KrovakEastNorth => {
-                let (blon, blat) = wgs84_to_bessel(lon, lat);
+                let (blon, blat) = wgs84_to_bessel(lon, lat, &SJTSK_HELMERT);
                 let (south, west) = krovak(blon, blat);
                 (-west, -south)
             }
@@ -97,14 +119,31 @@ fn tm_forward(lon: f64, lat: f64, lon0: f64, k0: f64, false_e: f64) -> (f64, f64
 const BESSEL_A: f64 = 6_377_397.155;
 const BESSEL_F: f64 = 1.0 / 299.152_812_8;
 
-/// WGS84 to Bessel 1841 (S-JTSK) by the inverse of the 7-parameter
-/// position-vector Helmert transformation used for Slovakia.
-fn wgs84_to_bessel(lon: f64, lat: f64) -> (f64, f64) {
-    let (t, r, s) = (
-        [485.021, 169.465, 483.839],
-        [7.786_342, 4.397_554, 4.102_655].map(|a: f64| (a / 3600.0).to_radians()),
-        0.0,
-    );
+/// 7-parameter Helmert, Bessel datum to WGS84, position-vector convention:
+/// translation (m), rotation (arc seconds), scale (ppm).
+struct Helmert {
+    t: [f64; 3],
+    r: [f64; 3],
+    s: f64,
+}
+
+/// S-JTSK to WGS84 as used for Slovakia.
+const SJTSK_HELMERT: Helmert = Helmert {
+    t: [485.021, 169.465, 483.839],
+    r: [7.786_342, 4.397_554, 4.102_655],
+    s: 0.0,
+};
+
+/// Amersfoort to WGS84 (EPSG:15739 as in PROJ's +towgs84 for RD New).
+const RD_HELMERT: Helmert = Helmert {
+    t: [565.417, 50.3319, 465.552],
+    r: [-0.398_957, 0.343_988, -1.877_4],
+    s: 4.0725,
+};
+
+/// WGS84 to Bessel 1841 by the inverse of a position-vector Helmert.
+fn wgs84_to_bessel(lon: f64, lat: f64, hp: &Helmert) -> (f64, f64) {
+    let (t, r, s) = (hp.t, hp.r.map(|a: f64| (a / 3600.0).to_radians()), hp.s);
     let e2w = WGS84_F * (2.0 - WGS84_F);
     let (p, l) = (lat.to_radians(), lon.to_radians());
     let n = WGS84_A / (1.0 - e2w * p.sin().powi(2)).sqrt();
@@ -130,6 +169,38 @@ fn wgs84_to_bessel(lon: f64, lat: f64) -> (f64, f64) {
         phi = (xb[2] / (pr * (1.0 - e2 * nb / (nb + h)))).atan();
     }
     (xb[1].atan2(xb[0]).to_degrees(), phi.to_degrees())
+}
+
+/// RD New: oblique stereographic (EPSG method 9809) on Bessel 1841.
+fn oblique_stereographic(lon: f64, lat: f64) -> (f64, f64) {
+    let e2 = BESSEL_F * (2.0 - BESSEL_F);
+    let e = e2.sqrt();
+    let phi0 = (52.0 + 9.0 / 60.0 + 22.178 / 3600.0_f64).to_radians();
+    let lam0 = (5.0 + 23.0 / 60.0 + 15.5 / 3600.0_f64).to_radians();
+    let (k0, fe, fn_) = (0.999_907_9, 155_000.0, 463_000.0);
+    let s0 = phi0.sin();
+    let rho0 = BESSEL_A * (1.0 - e2) / (1.0 - e2 * s0 * s0).powf(1.5);
+    let nu0 = BESSEL_A / (1.0 - e2 * s0 * s0).sqrt();
+    let r = (rho0 * nu0).sqrt();
+    let n = (1.0 + e2 * phi0.cos().powi(4) / (1.0 - e2)).sqrt();
+    let w = |phi: f64| {
+        let s = phi.sin();
+        ((1.0 + s) / (1.0 - s) * ((1.0 - e * s) / (1.0 + e * s)).powf(e)).powf(n)
+    };
+    let w1 = w(phi0);
+    let sin_chi00 = (w1 - 1.0) / (w1 + 1.0);
+    let c = (n + s0) * (1.0 - sin_chi00) / ((n - s0) * (1.0 + sin_chi00));
+    let w2 = c * w1;
+    let chi0 = ((w2 - 1.0) / (w2 + 1.0)).asin();
+    let (phi, lam) = (lat.to_radians(), lon.to_radians());
+    let big_l = n * (lam - lam0);
+    let wv = c * w(phi);
+    let chi = ((wv - 1.0) / (wv + 1.0)).asin();
+    let b = 1.0 + chi.sin() * chi0.sin() + chi.cos() * chi0.cos() * big_l.cos();
+    (
+        fe + 2.0 * r * k0 * chi.cos() * big_l.sin() / b,
+        fn_ + 2.0 * r * k0 * (chi.sin() * chi0.cos() - chi.cos() * chi0.sin() * big_l.cos()) / b,
+    )
 }
 
 /// Krovak (EPSG method 9819) on Bessel 1841: returns (southing, westing).
@@ -349,6 +420,34 @@ mod tests {
             (x - 573_288.34).abs() < 0.01 && (y - 5_416_821.326).abs() < 0.01,
             "{x} {y}"
         );
+    }
+
+    #[test]
+    fn lv95_matches_proj_within_two_metres() {
+        let c = Crs::from_epsg(2056).unwrap();
+        let (x, y) = c.forward(8.54, 47.372);
+        // pyproj 3.6, EPSG:4326 -> EPSG:2056.
+        assert!(
+            (x - 2_683_183.165).abs() < 2.0 && (y - 1_247_379.086).abs() < 2.0,
+            "{x} {y}"
+        );
+    }
+
+    #[test]
+    fn rd_new_matches_proj_within_a_metre() {
+        let c = Crs::from_epsg(28992).unwrap();
+        for ((lon, lat), (ex, ey)) in [
+            // pyproj 3.6, EPSG:4326 -> EPSG:28992 (always_xy).
+            ((4.477, 51.922), (92_386.973, 437_449.632)),
+            ((5.387_638_9, 52.156_160_6), (155_029.795, 463_109.959)),
+            ((6.566, 53.219), (233_737.039, 582_020.358)),
+        ] {
+            let (x, y) = c.forward(lon, lat);
+            assert!(
+                (x - ex).abs() < 1.0 && (y - ey).abs() < 1.0,
+                "{lon} {lat}: {x} {y}"
+            );
+        }
     }
 
     #[test]

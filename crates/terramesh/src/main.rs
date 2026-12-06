@@ -1,6 +1,7 @@
 //! Terramesh command line.
 
 mod colours;
+mod lod2;
 mod measure;
 use std::path::{Path, PathBuf};
 
@@ -154,6 +155,17 @@ struct GenerateArgs {
     /// defaults = tags and the style palette. Off with --dem.
     #[arg(long, value_enum, default_value_t = Colours::Ortho)]
     colours: Colours,
+    /// Buildings: surveyed = real roofs and walls from an open LoD2 dataset where
+    /// one covers the area (NL: 3DBAG, ADR 0024), osm = extruded OSM footprints.
+    /// Off with --dem.
+    #[arg(long, value_enum, default_value_t = BuildingSource::Surveyed)]
+    buildings: BuildingSource,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+enum BuildingSource {
+    Surveyed,
+    Osm,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -748,6 +760,16 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                                 });
                             }
                             None => tracing::warn!("surface model does not cover the area"),
+                        }
+                    }
+                    if args.buildings == BuildingSource::Surveyed && args.dem.is_empty() {
+                        let t_l = std::time::Instant::now();
+                        let mm = map.as_mut().expect("map built");
+                        if let Some(a) = lod2::apply(mm, cache, &bbox, &projection) {
+                            tracing::info!(source = ?a.source, surveyed = a.buildings, matched = a.matched, shift_x = a.shift.0, shift_y = a.shift.1, ms = t_l.elapsed().as_millis() as u64, "LoD2 buildings");
+                            if a.matched > 0 {
+                                credits.add(a.source.credit());
+                            }
                         }
                     }
                     if args.colours == Colours::Ortho && args.dem.is_empty() {

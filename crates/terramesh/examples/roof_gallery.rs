@@ -104,6 +104,7 @@ fn main() -> anyhow::Result<()> {
                 material: None,
                 levels: None,
                 height_source: Default::default(),
+                lod2: None,
             };
             let (walls, top) = mass_meshes(&m, 0.0, Local::new(0.0, 0.0));
             let name = format!("{shape:?}_{r}");

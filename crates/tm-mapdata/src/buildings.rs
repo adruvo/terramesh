@@ -90,6 +90,17 @@ pub struct Mass {
     /// Where `wall_top` came from.
     #[serde(default)]
     pub height_source: crate::Provenance,
+    /// Surveyed LoD2 shape (walls and roof) that replaces the extrusion, ADR 0024.
+    #[serde(default)]
+    pub lod2: Option<Box<Lod2>>,
+}
+
+/// LoD2 surfaces of a building: triangles in local metres, z above the
+/// building's ground (the lowest terrain along its outline).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lod2 {
+    pub roof: Vec<[[f64; 3]; 3]>,
+    pub walls: Vec<[[f64; 3]; 3]>,
 }
 
 impl Mass {
@@ -272,6 +283,7 @@ fn resolve(
             .map(str::to_string),
         levels,
         height_source,
+        lod2: None,
     }
 }
 

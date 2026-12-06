@@ -29,10 +29,11 @@ Owner, 2026-12-06: "chceme aby to co najviac zodpovedalo realite": as close to r
 - EUBUCCO: not built (Slovak rows come from OSM and ML).
 - Result: old-town mean abs error 5.25 -> 0.35 m with the lidar file, 4.55 m without; defaults 11 of 1842 masses with the file. CI fixtures unchanged. Roof slope and ridge fitting moved to M21. Screenshots `docs/screenshots/m20-*`.
 
-## M21 - Real roofs (LoD2)
+## M21 - Real roofs (LoD2) - done 2026-12-06 (ADR 0024)
 
 - One CityGML/CityJSON LoD2 reader: 3DBAG (NL, bbox API), German states (national LoD2 profile, per-tile cache), swissBUILDINGS3D; the real roof replaces the guessed one, matched to the OSM footprint; layers keep their own credit.
 - Chimneys and dormers only from LoD2 or tags; lift the flat rule for large courtyard blocks where the skeleton works; glass curtain walls from `building:material=glass`; cornices on tagged historic buildings.
+- Done 2026-12-06: 3DBAG (WFS tile index + CityJSON tiles), Bavarian CityGML 2 km tiles and swissBUILDINGS3D (STAC, streamed zip) replace matched OSM buildings with surveyed walls and roofs; RD New and LV95 projections; per-area parse cache. Rotterdam OSM-only baseline vs 3DBAG: height MAE 5.45 m, roof type agreement 71.6 %. Moved to M24: tag-based chimneys, dormers, glass curtain walls, cornices and the courtyard flat rule; other German states are follow-ups.
 - Done when: a Munich, a Rotterdam and a Zurich area show real roofs in Godot and Blender, roof-shape agreement with LoD2 measured in the fidelity report.
 
 ## M22 - Real colours from orthophotos - done 2026-12-06 (ADR 0022)

@@ -84,6 +84,7 @@ fn mass(fp: Polygon<f64>, shape: RoofShape) -> Mass {
         material: None,
         levels: None,
         height_source: Default::default(),
+        lod2: None,
     }
 }
 

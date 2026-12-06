@@ -67,6 +67,24 @@ The register column is circular (reference = source): it shows the adapter keeps
 classes, not independent accuracy. Elsewhere the "crowns measured" column applies. Leaf type
 (HRL, 10 m) cannot be scored here: street trees are below its resolution.
 
+## Buildings vs surveyed LoD2 (2026-12-06)
+
+Reference: 3DBAG v20250903 (CC BY 4.0), central Rotterdam 4.470,51.918,4.485,51.926;
+`terramesh inspect` output against the cached CityJSON tiles with `tools/fidelity/lod2.py`
+(3DBAG footprint centroid inside an OSM building; height = roof top above ground).
+
+| OSM-only level | Value |
+|---|---|
+| Matched buildings | 1497 |
+| Height bias / MAE | -2.61 m / 5.45 m |
+| Height within 2 m | 27.7 % |
+| Roof type (flat or pitched) agreement | 71.6 % (pitched: 3DBAG 80.4 %, generated 87.1 %) |
+
+With `--buildings surveyed` (the default since M21) the matched buildings are the 3DBAG shapes
+themselves: 493 of 540 in the level area (Munich 1034 of 2077: block outlines in OSM cover
+several surveyed parcels, Zurich 1243 of 1325). Footprint offsets after the projection were
+1 mm (NL), 8 cm (BY) and 12 cm (CH).
+
 ## Roof colour vs orthophoto (baseline 2026-12-06)
 
 Reference: basemap.at orthophoto, zoom 19 (about 0.3 m, CC BY 4.0); same Vienna area.

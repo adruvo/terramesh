@@ -22,6 +22,8 @@ fills `asset.copyright` in each GLB with the sources actually used. Ship that te
 | Orthophotos: SWISSIMAGE (CH), BD ORTHO (FR) | swisstopo open geodata, Licence Ouverte 2.0 | "© swisstopo", "© IGN, BD ORTHO" |
 | Copernicus HRL Dominant Leaf Type 2024 (leaf type of measured trees, only with CDSE keys, ADR 0023) | Copernicus Land Monitoring Service data policy: free, full and open, attribution | Copernicus Land Monitoring Service, High Resolution Layer Dominant Leaf Type 2024 (European Union, EEA) |
 | City tree registers (ADR 0023): Vienna Baumkataster | CC BY 4.0 | "Stadt Wien - data.wien.gv.at, Baumkataster (CC BY 4.0)" |
+| LoD2 buildings (ADR 0024): 3DBAG (NL), Bavarian LoD2 (DE-BY) | CC BY 4.0 | "© 3DBAG by tudelft3d and 3DGI", "Bayerische Vermessungsverwaltung - www.geodaten.bayern.de" |
+| LoD2 buildings: swissBUILDINGS3D 3.0 (CH) | swisstopo open geodata | "© swisstopo" |
 | User surface model (`--surface-model`, ADR 0021) | the file's own licence (Slovak DMP: CC BY 4.0, © ÚGKK SR) | named in `CREDITS.txt` by file name; the user adds the publisher's line |
 | Copernicus DEM GLO-30 | Copernicus DEM licence (free, attribution) | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA |
 | Your own `--dem` / `--osm` files | yours | as you need |
@@ -42,6 +44,9 @@ data itself and publish it, that database must stay ODbL. See
 | ESA WorldCover bucket (esa-worldcover.s3.eu-central-1.amazonaws.com) | CLI, land cover | Byte ranges of the area only, cached for a year |
 | Orthophoto tile services (zbgisws.skgeodesy.sk, ags.cuzk.gov.cz, mapsneu.wien.gv.at, wmts.geo.admin.ch, service.pdok.nl, data.geopf.fr, www.ign.es) | CLI, roof colours | Zoom 18 tiles under buildings only, 8 at a time, cached for a year |
 | Copernicus Data Space eodata S3 (eodata.dataspace.copernicus.eu) | CLI, leaf type, only when `CDSE_S3_ACCESS_KEY` / `CDSE_S3_SECRET_KEY` are set (free account) | Byte ranges of the area only, cached for a year |
+| 3DBAG WFS and tiles (data.3dbag.nl, 3dbag.fsn1.your-objectstorage.com) | CLI, LoD2 buildings in NL | One index request and the CityJSON tiles of the area, cached for 180 days |
+| Bavarian LoD2 (download1.bayernwolke.de) | CLI, LoD2 buildings in Bavaria | 2 km CityGML tiles of the area, cached for 180 days |
+| swisstopo STAC (data.geo.admin.ch) | CLI, LoD2 buildings in Switzerland | One search and the zipped sheets of the area, cached for 180 days |
 | Vienna open data WFS (data.wien.gv.at) | CLI, tree register inside Vienna | One request per area, cached for 90 days |
 | Copernicus DEM on AWS Open Data | CLI, `--elevation copernicus` or when Mapterhorn is unreachable | Cached per tile |
 | Nominatim (OSM Foundation) | app and Godot plugin search box | One request per search, with a User-Agent, as the usage policy asks |

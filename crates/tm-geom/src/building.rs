@@ -400,7 +400,13 @@ pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(Ma
         // A shop front on the lowest storey of masses that stand on the ground.
         let shop_h = (b.shopfront && m.base < 0.5 && m.wall_top - m.base >= 5.0)
             .then(|| (m.wall_top - m.base) / ((m.wall_top - m.base) / STOREY_M).round().max(1.0));
-        let (walls, shop, roof) = mass_meshes_split(m, ground, origin, shop_h);
+        let (walls, shop, roof) = match &m.lod2 {
+            Some(l) => {
+                let (w, r) = lod2_meshes(l, ground, origin);
+                (w, Mesh::default(), r)
+            }
+            None => mass_meshes_split(m, ground, origin, shop_h),
+        };
         let style = facade_style(&b.kind, m.material.as_deref(), m.levels, b.year);
         let wall_colour = m.colour.as_deref().and_then(parse_colour).unwrap_or(match style {
             FacadeStyle::Industrial => [196, 194, 188],
@@ -415,6 +421,53 @@ pub fn building_meshes(b: &Building, hf: &Heightfield, origin: Local) -> Vec<(Ma
         put(MatKey::Roof(roof_style, quantise(roof_colour)), roof);
     }
     out
+}
+
+/// Walls and roof from surveyed LoD2 triangles (z above `ground`). Walls get
+/// facade UVs (bays along the wall, storeys up), roofs the planar tile UVs.
+pub fn lod2_meshes(l: &tm_mapdata::buildings::Lod2, ground: f64, origin: Local) -> (Mesh, Mesh) {
+    let mut walls = Mesh::default();
+    let mut roof = Mesh::default();
+    let normal = |t: &[[f64; 3]; 3]| {
+        let u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+        let v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
+        n.map(|c| c / len)
+    };
+    for t in &l.walls {
+        let n = normal(t);
+        // Horizontal direction along the wall.
+        let (hx, hy) = {
+            let (x, y) = (-n[1], n[0]);
+            let len = x.hypot(y);
+            if len < 1e-6 {
+                (1.0, 0.0)
+            } else {
+                (x / len, y / len)
+            }
+        };
+        let pos = t.map(|p| gl(p[0], p[1], ground + p[2], origin));
+        let uv = t.map(|p| {
+            [
+                ((p[0] * hx + p[1] * hy) / BAY_M) as f32,
+                (-p[2] / STOREY_M) as f32,
+            ]
+        });
+        walls.push_tri(pos, uv, [n[0] as f32, n[2] as f32, -n[1] as f32]);
+    }
+    for t in &l.roof {
+        let n = normal(t);
+        let pos = t.map(|p| gl(p[0], p[1], ground + p[2], origin));
+        let uv = t.map(|p| [(p[0] / ROOF_TILE_M) as f32, (-p[1] / ROOF_TILE_M) as f32]);
+        let up = if n[2] < 0.0 { n.map(|c| -c) } else { n };
+        roof.push_tri(pos, uv, [up[0] as f32, up[2] as f32, -up[1] as f32]);
+    }
+    (walls, roof)
 }
 
 /// Walls and roof of one mass. `ground` is the lowest terrain height under
@@ -880,6 +933,7 @@ mod tests {
             material: None,
             levels: None,
             height_source: Default::default(),
+            lod2: None,
         }
     }
 
