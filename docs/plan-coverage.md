@@ -35,6 +35,23 @@ by area, and the measured gaps that remain (ground colour, water, hedgerows).
 - Done when: `terramesh sources` lists the right sources for Rotterdam, Munich, Zurich, Vienna,
   Bratislava and a rural Austrian area; coverage page generated in CI.
 
+## M27b - Global sources (the whole world, not only Europe)
+
+Every place on Earth already generates from global data (OSM, Mapterhorn / Copernicus GLO-30,
+ESA WorldCover, CHMv2 canopy). These global sets lift the defaults everywhere:
+
+- Field boundaries: Fields of The World global predictions (CC BY, GeoParquet per country,
+  10 m, 2024 and 2025) where no surveyed parcels exist; crop class per field from ESA
+  WorldCereal 2021 (CC BY 4.0, maize and winter cereal maps at 10 m), else "arable".
+- Building heights: Overture buildings `height` (ODbL like OSM; lidar heights in the US and
+  others) matched to OSM footprints; Google Open Buildings 2.5D Temporal (CC BY 4.0 and ODbL,
+  Africa, South and South-East Asia, Latin America) heights per footprint; GHSL GHS-BUILT-H
+  (CC BY 4.0, 100 m) as the local average that replaces the fixed style default for buildings
+  with no other height.
+- Done when: a field area outside Europe (US Midwest or Argentina) shows field borders; building
+  height MAE without tags drops in two non-European reference cities (measured against open
+  lidar or LoD2 there, e.g. New York or Brisbane).
+
 ## M28 - Building heights from national surface models
 
 The largest measured error left (heights MAE 4.5 m without a surface model, 0.35 m with one).
@@ -46,8 +63,9 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
 - Switzerland: swissSURFACE3D Raster and swissALTI3D (open geodata).
 - Germany: state DOM and DGM 1 m (NRW, Saxony, Thuringia, Brandenburg, Berlin, Hamburg,
   Bavaria; DL-DE licences, each checked).
-- Slovakia: ÚGKK DMP and DMR 5.0 (CC BY 4.0) tiles; Czech Republic only if the ČÚZK DMP licence
-  is confirmed as CC BY 4.0 (the open-data policy says so, the DMP record does not).
+- Slovakia: ÚGKK DMP and DMR 5.0 (CC BY 4.0) tiles.
+- Czech Republic: ČÚZK DMP 1G and DMR 5G under ČÚZK's open-data terms (CC BY 4.0; owner
+  decision 2026-12-06 to include Czechia).
 - COG range reads where offered, tiled downloads otherwise; nDSM per building = surface median
   minus ground, as in ADR 0021.
 - Done when: heights within 2 m for at least 80 % of buildings in Vienna and Bratislava without
@@ -58,6 +76,7 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
 - Germany: state LoD2 CityGML (NRW, Baden-Württemberg, Hessen, Saxony, Thuringia, Brandenburg,
   Berlin, Hamburg, Bremen; licence per state) with the Bavarian parser (same AdV profile).
 - Vienna: city LoD2 roofs (CC BY 4.0).
+- Czech Republic: check ČÚZK's 3D building model (LoD1/LoD2) and use it if it is open.
 - Tile index per source, streamed parsing as in ADR 0024, derived cache.
 - Done when: five more regions match more than 85 % of OSM buildings with a footprint shift
   under 0.5 m; roof type agreement measured against the LoD2 itself in a held-out tile.
@@ -69,6 +88,8 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
   Portugal, Finland; licence per set) read by HTTP range requests on the GeoParquet row
   groups (Apache Arrow and Parquet crates, Apache-2.0), with the crop code mapped to the
   crop groups of ADR 0026.
+- Czech Republic: LPIS farmer's blocks (DPB) with their land use (arable, grassland, vineyard,
+  orchard), no crops, ČÚZK / MZe open data.
 - Seasons: `--season spring|summer|autumn` picks the crop colours (cereals green in spring,
   golden in summer, stubble in autumn).
 - Done when: farmland areas in five more countries show their parcels; time per km² within
@@ -108,12 +129,11 @@ road surface colour per road segment.
 
 ## Order
 
-M27 first (it makes every later source cheap to add and shows coverage), then M28 (largest
-measured error), M29, M30, M31, M32, M33, M34. Each milestone is shipped on its own; numbers
+M27 first (it makes every later source cheap to add and shows coverage), then M27b (the
+whole world gains), M28 (largest measured error in Europe), M29, M30, M31, M32, M33, M34. Each milestone is shipped on its own; numbers
 before and after go into `docs/fidelity.md`.
 
 ## Open questions for the owner
 
-- Czech data: wait for a clear ČÚZK licence for DMP, or use only what is certain (fields are
-  not available with crops; LPIS blocks without crops add little).
+- Czech data: decided 2026-12-06, included (ČÚZK open-data terms, CC BY 4.0).
 - Unity and Unreal stay unverified (owner, 2026-12-06), so engine work is not in this plan.
