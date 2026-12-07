@@ -12,6 +12,9 @@ follow [Semantic Versioning](https://semver.org/).
   data, licences in docs/data-and-licences.md).
 - CityGML BuildingParts are separate surveyed buildings, so blocks split into parts match OSM
   buildings (Cologne old town 75 % -> 83 % with LoD2); parsed-LoD2 cache key v3.
+- OSM buildings that OSM and the LoD2 split differently take their height from the LoD2
+  building covering most of their footprint (Berlin Mitte 55 % -> 79 % of buildings with
+  surveyed or measured heights, Dresden 34 % -> 59 %).
 - `lod2` flag on buildings in the debug map.
 - Building heights measured from downloaded national lidar surface models (`--heights`,
   North Rhine-Westphalia first): Cologne old town MAE 4.83 m -> 1.75 m, within 2 m 30 % -> 79 %

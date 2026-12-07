@@ -139,6 +139,8 @@ pub struct Applied {
     pub source: Source,
     pub buildings: usize,
     pub matched: usize,
+    /// Unmatched masses that took their height from overlapping LoD2 roofs.
+    pub heights: usize,
     pub shift: (f64, f64),
 }
 
@@ -936,6 +938,7 @@ pub fn apply(map: &mut MapData, cache: &Cache, bbox: &Bbox, proj: &Projection) -
         }
     }
     let mut matched = 0;
+    let mut done = vec![false; map.buildings.len()];
     for (k, ids) in by_osm {
         let b = &mut map.buildings[k];
         let area: f64 = ids.iter().map(|&i| surveyed[i].area()).sum();
@@ -961,13 +964,119 @@ pub fn apply(map: &mut MapData, cache: &Cache, bbox: &Bbox, proj: &Projection) -
         m.lod2 = Some(Box::new(l));
         b.masses.push(m);
         matched += 1;
+        done[k] = true;
     }
+    let heights = transfer_heights(map, &surveyed, &done);
     Some(Applied {
         source,
         buildings: found,
         matched,
+        heights,
         shift,
     })
+}
+
+/// OSM masses whose building got no LoD2 geometry (OSM and the LoD2 split the block
+/// differently) and that have no measured height yet take their height from the
+/// surveyed building covering most of their footprint (at least half): the 90th
+/// percentile of its roof points over the footprint, with the OSM roof shape kept,
+/// as in the surface-model measurement (ADR 0021).
+fn transfer_heights(map: &mut MapData, surveyed: &[Surveyed], done: &[bool]) -> usize {
+    use geo::{BooleanOps, BoundingRect};
+    let cell = 50.0;
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    for (i, s) in surveyed.iter().enumerate() {
+        for p in &s.ground {
+            if let Some(r) = p.bounding_rect() {
+                for gx in (r.min().x / cell).floor() as i64..=(r.max().x / cell).floor() as i64 {
+                    for gy in (r.min().y / cell).floor() as i64..=(r.max().y / cell).floor() as i64 {
+                        let v = grid.entry((gx, gy)).or_default();
+                        if v.last() != Some(&i) {
+                            v.push(i);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut n = 0;
+    for (k, b) in map.buildings.iter_mut().enumerate() {
+        if done[k] {
+            continue;
+        }
+        for m in &mut b.masses {
+            if m.height_source == tm_mapdata::Provenance::Measured || m.base > 0.0 {
+                continue;
+            }
+            let Some(r) = m.footprint.bounding_rect() else {
+                continue;
+            };
+            let area = m.footprint.unsigned_area();
+            if area < 1.0 {
+                continue;
+            }
+            let mut cand: Vec<usize> = Vec::new();
+            for gx in (r.min().x / cell).floor() as i64..=(r.max().x / cell).floor() as i64 {
+                for gy in (r.min().y / cell).floor() as i64..=(r.max().y / cell).floor() as i64 {
+                    cand.extend(grid.get(&(gx, gy)).into_iter().flatten());
+                }
+            }
+            cand.sort_unstable();
+            cand.dedup();
+            let best = cand
+                .iter()
+                .map(|&i| {
+                    let a: f64 = surveyed[i]
+                        .ground
+                        .iter()
+                        .map(|g| g.intersection(&m.footprint).unsigned_area())
+                        .sum();
+                    (i, a)
+                })
+                .max_by(|x, y| x.1.total_cmp(&y.1).then(y.0.cmp(&x.0)));
+            let Some((i, a)) = best else { continue };
+            if a < 0.5 * area {
+                continue;
+            }
+            // Roof points over the footprint (triangle centres), else the whole roof.
+            let over: Vec<f64> = surveyed[i]
+                .roof
+                .iter()
+                .filter(|t| {
+                    let c = Coord {
+                        x: (t[0][0] + t[1][0] + t[2][0]) / 3.0,
+                        y: (t[0][1] + t[1][1] + t[2][1]) / 3.0,
+                    };
+                    m.footprint.contains(&c)
+                })
+                .flat_map(|t| t.iter().map(|p| p[2]))
+                .collect();
+            let mut zs = if over.len() >= 3 {
+                over
+            } else {
+                surveyed[i]
+                    .roof
+                    .iter()
+                    .flat_map(|t| t.iter().map(|p| p[2]))
+                    .collect()
+            };
+            if zs.is_empty() {
+                continue;
+            }
+            zs.sort_by(f64::total_cmp);
+            let total = zs[((zs.len() as f64 * 0.9) as usize).min(zs.len() - 1)];
+            if !(2.0..=500.0).contains(&total) {
+                continue;
+            }
+            if m.roof.height > 0.6 * total {
+                m.roof.height = 0.4 * total;
+            }
+            m.wall_top = total - m.roof.height;
+            m.height_source = tm_mapdata::Provenance::Measured;
+            n += 1;
+        }
+    }
+    n
 }
 
 #[cfg(test)]

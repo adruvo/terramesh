@@ -65,3 +65,10 @@ with something other than a zip is skipped with a warning. Each CityGML `Buildin
 now a surveyed building of its own; before, a block of parts became one building that no
 single OSM outline matched. Match shares per city are in plan-coverage.md M29.
 
+Addendum 2026-12-07 (height transfer): an OSM mass whose building got no LoD2 geometry and has
+no measured height takes the height of the surveyed building covering most of its footprint,
+if that covers at least half: the 90th percentile of the surveyed roof points over the
+footprint is the total height, the OSM roof shape is kept (as in ADR 0021). Masses with a base
+above ground (building parts on top of others) are left alone. Berlin Mitte: masses with
+surveyed or measured heights 54.9 % -> 79.0 %; Dresden old town 33.5 % -> 59.1 %.
+

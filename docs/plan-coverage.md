@@ -108,7 +108,11 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
 
   The shift is under 11 cm everywhere. Low shares are inner-city blocks that OSM and the LoD2
   split differently (the surveyed area must be 70-140 % of the OSM outline); those buildings
-  keep OSM or lidar heights. Next step for them: cut the LoD2 surfaces at the OSM outlines.
+  keep OSM or lidar heights. Since 2026-12-07 they take the height of the LoD2 building that
+  covers at least half their footprint (90th percentile of its roof over the footprint, OSM
+  roof shape kept): buildings with surveyed or measured heights in Berlin Mitte 54.9 % ->
+  79.0 %, Dresden old town 33.5 % -> 59.1 %. Cutting the LoD2 meshes at the OSM outlines, for
+  the geometry too, is still open.
 - Not done: Hessen, Hamburg, Bremen, Saxony-Anhalt, Saarland (only large per-district or
   per-state zips; Range reads into the zip would work for four of them), Schleswig-Holstein
   (tile list in a GeoJSON index), Thuringia (download server in maintenance on 2026-12-07),
