@@ -16,6 +16,7 @@ sources; the regional ones replace estimates with surveyed data where they cover
 | tree register | Vienna tree register | Vienna | CC BY 4.0 |
 | LoD2 buildings | Bavarian LoD2 buildings | Bavaria | CC BY 4.0 |
 | LoD2 buildings | 3DBAG | Netherlands | CC BY 4.0 |
+| LoD2 buildings | NRW 3D-Gebäudemodell LoD2 | North Rhine-Westphalia | dl-de/zero-2.0 |
 | LoD2 buildings | swissBUILDINGS3D 3.0 | Switzerland | swisstopo open geodata |
 | roof colours | Orthophoto Austria (basemap.at) | Austria | CC BY 4.0 |
 | roof colours | Orthophoto Czechia (ČÚZK) | Czech Republic | CC BY 4.0 |

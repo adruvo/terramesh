@@ -49,3 +49,11 @@ data.
   for 180 days).
 - Building meshes in covered areas have more triangles (Rotterdam about 1 km²: 493 LoD2
   buildings).
+
+Addendum 2026-12-07 (M29): North Rhine-Westphalia added. Its LoD2 uses the same AdV CityGML
+profile as Bavaria, so both go through one tile reader (`adv_tiles`: tile size in km and a URL
+pattern; a missing tile is empty). NRW tiles are 1 km, `LoD2_32_<e>_<n>_1_NW.gml`, dl-de/zero-2.0.
+Measured footprint shift 1-3 cm; 75 % of OSM buildings in Cologne old town and 69 % in
+Dortmund centre get LoD2 (plan-coverage.md M29). Swiss buildings now stand on swissALTI3D
+terrain instead of their GroundSurface, which lies about 3 m below it (ADR 0030).
+

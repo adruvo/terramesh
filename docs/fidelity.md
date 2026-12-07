@@ -194,3 +194,17 @@ Vienna against OSM `height` tags (no independent 3D reference reachable, ADR 003
 ![Ostrava with measured heights, Blender](screenshots/m28-ostrava-blender.png)
 ![Cologne with measured heights, Blender](screenshots/m28-koeln-blender.png)
 ![Cologne with measured heights, Godot](screenshots/m28-koeln-godot.png)
+
+## M29: LoD2 in more regions (2026-12-07)
+
+NRW LoD2, share of OSM buildings in the area that get surveyed LoD2 geometry
+(`lod2` flag in debug/map.geojson), footprint shift from the matched pairs:
+
+| Area | OSM buildings | With LoD2 | Shift |
+|---|---|---|---|
+| Cologne old town (6.950,50.935,6.965,50.945) | 1484 | 75.2 % | 3.5 cm |
+| Dortmund centre (7.455,51.510,7.470,51.520) | 1156 | 68.9 % | 2.4 cm |
+
+![Cologne with NRW LoD2, Godot](screenshots/m29-koeln-lod2-godot.png)
+![Cologne with NRW LoD2, Blender](screenshots/m29-koeln-lod2-blender.png)
+

@@ -78,7 +78,7 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
   a local file: ÚGKK offers the surface model only as country or lot ZIPs holding one
   compressed TIFF each (ADR 0030); the Netherlands are covered by 3DBAG.
 
-## M29 - LoD2 in more regions
+## M29 - LoD2 in more regions (NRW done 2026-12-07)
 
 - Germany: state LoD2 CityGML (NRW, Baden-Württemberg, Hessen, Saxony, Thuringia, Brandenburg,
   Berlin, Hamburg, Bremen; licence per state) with the Bavarian parser (same AdV profile).
@@ -87,6 +87,12 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
 - Tile index per source, streamed parsing as in ADR 0024, derived cache.
 - Done when: five more regions match more than 85 % of OSM buildings with a footprint shift
   under 0.5 m; roof type agreement measured against the LoD2 itself in a held-out tile.
+- NRW (2026-12-07): 1 km tiles `LoD2_32_<e>_<n>_1_NW.gml` from opengeodata.nrw.de
+  (dl-de/zero-2.0), same parser as Bavaria (`adv_tiles`). Shift 1-3 cm. OSM buildings in the
+  area with LoD2: Cologne old town 75.2 % (1116 of 1484), Dortmund centre 68.9 % (797 of 1156),
+  below the 85 % target: the rest are OSM buildings split or merged differently from the
+  LoD2 (surveyed area outside 70-140 % of the OSM outline); they keep lidar heights from
+  DOM1 (96-98 % of buildings measured). Debug map buildings now carry a `lod2` flag.
 
 ## M30 - Field parcels across Europe
 
@@ -141,6 +147,9 @@ whole world gains), M28 (largest measured error in Europe), M29, M30, M31, M32, 
 before and after go into `docs/fidelity.md`.
 
 ## Known issues found on the way
+
+- Rivers at the level edge (Cologne, Rhine): the water surface is drawn as a slab past the
+  terrain edge with a visible side; to fix in M32 (water).
 
 - Fixed 2026-12-06: buildings in the buffer that reach past the last chunk (no terrain there)
   floated out of the level, e.g. a 400 m industrial hall in Ostrava (18.233,49.797,18.253,49.808).

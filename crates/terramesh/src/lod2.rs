@@ -25,6 +25,7 @@ const TTL: Duration = Duration::from_secs(180 * 24 * 3600);
 pub enum Source {
     Bag3d,
     Bayern,
+    Nrw,
     Swiss,
 }
 
@@ -33,14 +34,15 @@ impl Source {
         match self {
             Source::Bag3d => "nl-3dbag",
             Source::Bayern => "by-lod2",
+            Source::Nrw => "nrw-lod2",
             Source::Swiss => "ch-swissbuildings3d",
         }
     }
 
-    /// Sources whose box holds the area, in registry order (NL, CH, BY: the
-    /// Swiss and Bavarian boxes overlap, the first that returns buildings wins).
+    /// Sources whose box holds the area, in registry order (boxes overlap at
+    /// borders; the first that returns buildings wins).
     fn for_area(b: &Bbox) -> Vec<Source> {
-        let all = [Source::Bag3d, Source::Swiss, Source::Bayern];
+        let all = [Source::Bag3d, Source::Swiss, Source::Bayern, Source::Nrw];
         tm_core::sources::for_area(tm_core::sources::Kind::Buildings, b)
             .iter()
             .filter_map(|r| all.into_iter().find(|s| s.id() == r.id))
@@ -473,8 +475,16 @@ fn parse_citygml<R: std::io::BufRead>(
     out
 }
 
-/// Download and parse the Bavarian LoD2 tiles (2 km, UTM 32) over `window`.
-fn bayern(cache: &Cache, window: &Bbox, proj: &Projection) -> anyhow::Result<Vec<Surveyed>> {
+/// Download and parse German state LoD2 CityGML tiles (AdV profile, ETRS89 / UTM 32N)
+/// of `size` km over `window`; `url(e, n)` gives the URL and cache path of the tile
+/// whose south-west corner is at `e`, `n` km. A missing tile is empty.
+fn adv_tiles(
+    cache: &Cache,
+    window: &Bbox,
+    proj: &Projection,
+    size: i64,
+    url: impl Fn(i64, i64) -> (String, String) + Sync,
+) -> anyhow::Result<Vec<Surveyed>> {
     let crs = Crs::from_epsg(25832).expect("UTM 32");
     let corners = [
         crs.forward(window.min_lon, window.min_lat),
@@ -482,7 +492,7 @@ fn bayern(cache: &Cache, window: &Bbox, proj: &Projection) -> anyhow::Result<Vec
         crs.forward(window.max_lon, window.min_lat),
         crs.forward(window.max_lon, window.max_lat),
     ];
-    let km2 = |v: f64| ((v / 2000.0).floor() * 2.0) as i64;
+    let km2 = |v: f64| (v / (1000.0 * size as f64)).floor() as i64 * size;
     let (e0, e1) = (
         km2(corners.iter().map(|c| c.0).fold(f64::MAX, f64::min)),
         km2(corners.iter().map(|c| c.0).fold(f64::MIN, f64::max)),
@@ -493,16 +503,16 @@ fn bayern(cache: &Cache, window: &Bbox, proj: &Projection) -> anyhow::Result<Vec
     );
     let pre = projected_window(&corners, 100.0);
     let tiles: Vec<(i64, i64)> = (e0..=e1)
-        .step_by(2)
-        .flat_map(|e| (n0..=n1).step_by(2).map(move |n| (e, n)))
+        .step_by(size as usize)
+        .flat_map(|e| (n0..=n1).step_by(size as usize).map(move |n| (e, n)))
         .collect();
     let to_local = Affine::fit(window, crs, proj);
     let keep = keep_rect(window, proj);
     let parts: Vec<anyhow::Result<Vec<Surveyed>>> = tiles
         .par_iter()
         .map(|(e, n)| {
-            let url = format!("https://download1.bayernwolke.de/a/lod2/citygml/{e}_{n}.gml");
-            let p = match cache.fetch(&url, &format!("lod2/bayern/{e}_{n}.gml"), TTL) {
+            let (url, rel) = url(*e, *n);
+            let p = match cache.fetch(&url, &rel, TTL) {
                 Ok(p) => p,
                 Err(tm_cache::CacheError::NotFound(_)) => return Ok(Vec::new()),
                 Err(err) => return Err(err.into()),
@@ -727,7 +737,20 @@ pub fn apply(map: &mut MapData, cache: &Cache, bbox: &Bbox, proj: &Projection) -
             None => {
                 let got = match source {
                     Source::Bag3d => bag3d(cache, bbox, proj),
-                    Source::Bayern => bayern(cache, bbox, proj),
+                    Source::Bayern => adv_tiles(cache, bbox, proj, 2, |e, n| {
+                        (
+                            format!("https://download1.bayernwolke.de/a/lod2/citygml/{e}_{n}.gml"),
+                            format!("lod2/bayern/{e}_{n}.gml"),
+                        )
+                    }),
+                    Source::Nrw => adv_tiles(cache, bbox, proj, 1, |e, n| {
+                        (
+                            format!(
+                                "https://www.opengeodata.nrw.de/produkte/geobasis/3dg/lod2_gml/lod2_gml/LoD2_32_{e}_{n}_1_NW.gml"
+                            ),
+                            format!("lod2/nrw/{e}_{n}.gml"),
+                        )
+                    }),
                     Source::Swiss => swiss(cache, bbox, proj),
                 };
                 if let Ok(s) = &got

@@ -193,6 +193,18 @@ pub const SOURCES: &[Source] = &[
         needs: "",
     },
     Source {
+        id: "nrw-lod2",
+        kind: Kind::Buildings,
+        region: "North Rhine-Westphalia",
+        area: [5.86, 50.32, 9.47, 52.53],
+        matching: Match::Contains,
+        name: "NRW 3D-Gebäudemodell LoD2",
+        licence: "dl-de/zero-2.0",
+        attribution: "Land NRW (2026), Datenlizenz Deutschland - Zero - Version 2.0, 3D-Gebäudemodell LoD2",
+        host: "www.opengeodata.nrw.de",
+        needs: "",
+    },
+    Source {
         id: "sk-zbgis",
         kind: Kind::RoofColour,
         region: "Slovakia",
@@ -472,6 +484,9 @@ mod tests {
         assert_eq!(ids(&rotterdam, Kind::RoofColour), ["nl-pdok"]);
         let munich = bbox(11.57, 48.13, 11.58, 48.14);
         assert_eq!(ids(&munich, Kind::Buildings), ["by-lod2"]);
+        let cologne = bbox(6.95, 50.93, 6.96, 50.94);
+        // The 3DBAG box reaches Cologne; it returns nothing there and NRW follows.
+        assert_eq!(ids(&cologne, Kind::Buildings), ["nl-3dbag", "nrw-lod2"]);
         let vienna = bbox(16.350, 48.205, 16.365, 48.215);
         assert_eq!(ids(&vienna, Kind::Trees), ["wien-trees"]);
         assert_eq!(ids(&vienna, Kind::RoofColour), ["at-basemap"]);

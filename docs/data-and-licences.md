@@ -23,6 +23,7 @@ fills `asset.copyright` in each GLB with the sources actually used. Ship that te
 | Copernicus HRL Dominant Leaf Type 2024 (leaf type of measured trees, only with CDSE keys, ADR 0023) | Copernicus Land Monitoring Service data policy: free, full and open, attribution | Copernicus Land Monitoring Service, High Resolution Layer Dominant Leaf Type 2024 (European Union, EEA) |
 | City tree registers (ADR 0023): Vienna Baumkataster | CC BY 4.0 | "Stadt Wien - data.wien.gv.at, Baumkataster (CC BY 4.0)" |
 | LoD2 buildings (ADR 0024): 3DBAG (NL), Bavarian LoD2 (DE-BY) | CC BY 4.0 | "© 3DBAG by tudelft3d and 3DGI", "Bayerische Vermessungsverwaltung - www.geodaten.bayern.de" |
+| LoD2 buildings (ADR 0024): NRW 3D-Gebäudemodell LoD2 (DE-NW) | dl-de/zero-2.0 | "Land NRW (2026), Datenlizenz Deutschland - Zero - Version 2.0" |
 | LoD2 buildings: swissBUILDINGS3D 3.0 (CH) | swisstopo open geodata | "© swisstopo" |
 | Field parcels and crops (ADR 0026): INVEKOS Schläge (AT) | CC BY 4.0 AT | "INVEKOS Schläge, Agrarmarkt Austria (AMA), CC BY 4.0 AT" |
 | Surface models for building heights (ADR 0030): DOM1 North Rhine-Westphalia | dl-de/zero-2.0 | "Geobasis NRW, Digitales Oberflächenmodell 1 m (dl-de/zero-2.0)" (no attribution required, given anyway) |
@@ -52,6 +53,7 @@ data itself and publish it, that database must stay ODbL. See
 | Copernicus Data Space eodata S3 (eodata.dataspace.copernicus.eu) | CLI, leaf type, only when `CDSE_S3_ACCESS_KEY` / `CDSE_S3_SECRET_KEY` are set (free account) | Byte ranges of the area only, cached for a year |
 | 3DBAG WFS and tiles (data.3dbag.nl, 3dbag.fsn1.your-objectstorage.com) | CLI, LoD2 buildings in NL | One index request and the CityJSON tiles of the area, cached for 180 days |
 | Bavarian LoD2 (download1.bayernwolke.de) | CLI, LoD2 buildings in Bavaria | 2 km CityGML tiles of the area, cached for 180 days |
+| NRW LoD2 (www.opengeodata.nrw.de) | CLI, LoD2 buildings in North Rhine-Westphalia | 1 km CityGML tiles of the area, cached for 180 days |
 | swisstopo STAC (data.geo.admin.ch) | CLI, LoD2 buildings in Switzerland | One search and the zipped sheets of the area, cached for 180 days |
 | AMA OGC API Features (gis.lfrz.gv.at) | CLI, field parcels in Austria | The collection list and the parcel pages of the area, cached for 90 days |
 | Vienna open data WFS (data.wien.gv.at) | CLI, tree register inside Vienna | One request per area, cached for 90 days |

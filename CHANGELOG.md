@@ -7,6 +7,8 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- LoD2 buildings for North Rhine-Westphalia (opengeodata.nrw.de, dl-de/zero-2.0).
+- `lod2` flag on buildings in the debug map.
 - Building heights measured from downloaded national lidar surface models (`--heights`,
   North Rhine-Westphalia first): Cologne old town MAE 4.83 m -> 1.75 m, within 2 m 30 % -> 79 %
   against the state's LoD2 (ADR 0030, `tools/fidelity/heights_citygml.py`). Czech Republic from
