@@ -51,6 +51,9 @@ impl Crs {
             5514 | 8353 | 2065 => Some(Crs::KrovakEastNorth),
             28992 | 7415 => Some(Crs::RdNew),
             2056 => Some(Crs::Lv95),
+            // SWEREF99 TM and ETRS-TM35FIN: UTM 33 and 35 on GRS80.
+            3006 => Some(utm(33)),
+            3067 => Some(utm(35)),
             3035 => Some(Crs::LaeaEurope),
             32601..=32660 => Some(utm(code - 32600)),
             25828..=25838 => Some(utm(code - 25800)),

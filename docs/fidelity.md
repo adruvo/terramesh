@@ -217,3 +217,10 @@ debug/map.geojson), footprint shift from the matched pairs, after splitting Buil
 ![Cologne with NRW LoD2, Godot](screenshots/m29-koeln-lod2-godot.png)
 ![Cologne with NRW LoD2, Blender](screenshots/m29-koeln-lod2-blender.png)
 
+## M30: field parcels across Europe (2026-12-07, ADR 0031)
+
+Parcels from the harmonized farm registers over a 2.5 x 1.6 km area each: Trnava (SK) 30,
+Kolín (CZ) 31, Flevoland (NL) 109, central Jutland (DK) 29, Skåne (SE) 65, Upper Bavaria 105.
+
+![Trnava fields from the Slovak LPIS, Godot](screenshots/m30-trnava-godot.png)
+

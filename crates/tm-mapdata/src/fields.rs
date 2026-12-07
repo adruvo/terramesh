@@ -78,6 +78,66 @@ impl Crop {
         }
     }
 
+    /// From a HCAT crop name (Harmonised Crop Classification, `hcat:name`, lower
+    /// case English words joined by `_`, e.g. `grain_maize_corn_popcorn`).
+    pub fn from_hcat(name: &str) -> Crop {
+        let n = name.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+        if has(&["vine", "grape"]) {
+            Crop::Vineyard
+        } else if has(&[
+            "orchard", "olive", "nut", "citrus", "apple", "pear", "cherr", "plum", "tree",
+        ]) {
+            Crop::Orchard
+        } else if has(&["fallow"]) {
+            Crop::Fallow
+        } else if has(&[
+            "grass", "pasture", "meadow", "clover", "alfalfa", "lucerne", "hay",
+        ]) {
+            Crop::Grassland
+        } else if has(&["maize", "corn"]) {
+            Crop::Maize
+        } else if has(&[
+            "wheat",
+            "barley",
+            "rye",
+            "oat",
+            "triticale",
+            "spelt",
+            "cereal",
+            "rice",
+            "millet",
+            "sorghum",
+            "buckwheat",
+            "grain",
+        ]) {
+            Crop::Cereal
+        } else if has(&["rape", "sunflower", "soy", "oil", "linseed", "flax", "hemp"]) {
+            Crop::Oilseed
+        } else if has(&[
+            "legume", "pea", "bean", "lupin", "lentil", "chickpea", "pulse", "vetch",
+        ]) {
+            Crop::Legume
+        } else if has(&["potato", "beet", "root", "tuber", "cassava"]) {
+            Crop::Root
+        } else if has(&[
+            "vegetable",
+            "tomato",
+            "onion",
+            "cabbage",
+            "carrot",
+            "asparagus",
+            "pumpkin",
+            "strawberr",
+            "lettuce",
+            "garlic",
+        ]) {
+            Crop::Vegetable
+        } else {
+            Crop::Other
+        }
+    }
+
     /// Grass-like crops become meadow ground, the rest farmland.
     pub fn is_grass(self) -> bool {
         matches!(self, Crop::Grassland | Crop::Fallow)
@@ -114,6 +174,25 @@ pub struct Field {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hcat_names() {
+        assert_eq!(Crop::from_hcat("grain_maize_corn_popcorn"), Crop::Maize);
+        assert_eq!(Crop::from_hcat("pasture_meadow_grassland_grass"), Crop::Grassland);
+        assert_eq!(Crop::from_hcat("winter_rapeseed_rape"), Crop::Oilseed);
+        assert_eq!(Crop::from_hcat("winter_common_soft_wheat"), Crop::Cereal);
+        assert_eq!(
+            Crop::from_hcat("legumes_dried_pulses_protein_crops"),
+            Crop::Legume
+        );
+        assert_eq!(Crop::from_hcat("sugar_beet"), Crop::Root);
+        assert_eq!(
+            Crop::from_hcat("vineyards_wine_vine_rebland_grapes"),
+            Crop::Vineyard
+        );
+        assert_eq!(Crop::from_hcat("fallow_land_not_crop"), Crop::Fallow);
+        assert_eq!(Crop::from_hcat("something_else"), Crop::Other);
+    }
 
     #[test]
     fn ama_names() {

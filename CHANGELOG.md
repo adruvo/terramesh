@@ -16,6 +16,9 @@ follow [Semantic Versioning](https://semver.org/).
   building covering most of their footprint (Berlin Mitte 55 % -> 79 % of buildings with
   surveyed or measured heights, Dresden 34 % -> 59 %).
 - `lod2` flag on buildings in the debug map.
+- Field parcels with crops from 16 European farm registers (Slovakia, Czech Republic,
+  Netherlands, Denmark, Sweden, Wallonia, German states, Lithuania, Finland, Ireland, Spain,
+  Tuscany) through the Fields of The World harmonized field data (ADR 0031).
 - Building heights measured from downloaded national lidar surface models (`--heights`,
   North Rhine-Westphalia first): Cologne old town MAE 4.83 m -> 1.75 m, within 2 m 30 % -> 79 %
   against the state's LoD2 (ADR 0030, `tools/fidelity/heights_citygml.py`). Czech Republic from

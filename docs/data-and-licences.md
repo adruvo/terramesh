@@ -33,6 +33,7 @@ fills `asset.copyright` in each GLB with the sources actually used. Ship that te
 | Surface model for building heights (ADR 0030): DMP 1G Czech Republic | ČÚZK open data, "no conditions apply" | "© ČÚZK, Digitální model povrchu ČR 1. generace (DMP 1G)" |
 | Surface model for building heights (ADR 0030): swissSURFACE3D Raster (CH) | swisstopo open geodata | "© swisstopo, swissSURFACE3D Raster" |
 | Surface model for building heights (ADR 0030): BEV ALS DSM (AT) | CC BY 4.0 | "Datenquelle: BEV, ALS DSM" |
+| Field parcels with crops (ADR 0031): Fields of The World harmonized field data, 16 national and state registers (SK, CZ, NL, DK, SE, BE-WAL, DE-BY, DE-NW, DE-BB, DE-NI, DE Thünen, LT, FI, IE, ES, IT Tuscany) | CC0, CC BY 4.0 or dl-de/by-2.0 per register (`terramesh sources`) | the register's own line, e.g. "Pôdohospodárska platobná agentúra (APA), LPIS" |
 | Field boundaries worldwide (ADR 0029): Fields of The World global predictions, 2nd edition | CC BY 4.0 | "Fields of The World (fieldsofthe.world), global field boundary predictions, 2nd edition, CC BY 4.0" |
 | User surface model (`--surface-model`, ADR 0021) | the file's own licence (Slovak DMP: CC BY 4.0, © ÚGKK SR) | named in `CREDITS.txt` by file name; the user adds the publisher's line |
 | Copernicus DEM GLO-30 | Copernicus DEM licence (free, attribution) | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA |

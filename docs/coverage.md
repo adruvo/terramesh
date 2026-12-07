@@ -34,6 +34,22 @@ sources; the regional ones replace estimates with surveyed data where they cover
 | roof colours | SWISSIMAGE (swisstopo) | Switzerland | swisstopo open geodata |
 | field parcels | Fields of The World, global predictions 2nd edition | World (predicted boundaries, no crops) | CC BY 4.0 |
 | field parcels | INVEKOS Schläge (AMA) | Austria | CC BY 4.0 AT |
+| field parcels | Bavarian field boundaries | Bavaria | CC BY 4.0 |
+| field parcels | Brandenburg field boundaries | Berlin and Brandenburg | dl-de/by-2.0 |
+| field parcels | LPIS Czech Republic, crop fields | Czech Republic | CC0 1.0 |
+| field parcels | Marker (Danish crop fields) | Denmark | CC0 1.0 |
+| field parcels | Maatalousmaa (Finnish crop fields) | Finland | CC BY 4.0 |
+| field parcels | Thünen crop type map of Germany | Germany (crop type map) | CC BY 4.0 |
+| field parcels | Geospatial aid application (GSAA) | Ireland | CC BY 4.0 |
+| field parcels | Lithuanian crop fields | Lithuania | CC BY 4.0 |
+| field parcels | Lower Saxony crop fields | Lower Saxony, Bremen, Hamburg | dl-de/by-2.0 |
+| field parcels | BRP Gewaspercelen | Netherlands | CC0 1.0 |
+| field parcels | NRW field blocks | North Rhine-Westphalia | dl-de/by-2.0 |
+| field parcels | LPIS Slovakia, crop fields | Slovakia | CC0 1.0 |
+| field parcels | Cultivos Declarados SIGPAC | Spain | CC BY 4.0 |
+| field parcels | Jordbruksskiften | Sweden | CC0 1.0 |
+| field parcels | Tuscany crop fields (EuroCrops V2) | Tuscany (Italy) | CC BY 4.0 |
+| field parcels | Parcellaire Agricole Anonyme | Wallonia (Belgium) | CC BY 4.0 |
 | building heights | BEV ALS DSM (lidar, 1 m) | Austria | CC BY 4.0 |
 | building heights | DMP 1G surface model (ČÚZK) | Czech Republic | ČÚZK open data, no conditions |
 | building heights | DOM1 surface model NRW (lidar, 1 m) | North Rhine-Westphalia | dl-de/zero-2.0 |

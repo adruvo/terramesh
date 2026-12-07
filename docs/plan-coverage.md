@@ -118,7 +118,7 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
   (tile list in a GeoJSON index), Thuringia (download server in maintenance on 2026-12-07),
   Vienna (no direct download), Czech Republic (no open national LoD2 yet, ČÚZK ZMVP project).
 
-## M30 - Field parcels across Europe
+## M30 - Field parcels across Europe (16 registers done 2026-12-07, ADR 0031)
 
 - fiboa / Fields of The World GeoParquet sets on Source Cooperative (Netherlands BRP CC0,
   France RPG Licence Ouverte, German states DL-DE, Denmark, Ireland, Latvia, Lithuania,
@@ -131,6 +131,12 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
   golden in summer, stubble in autumn).
 - Done when: farmland areas in five more countries show their parcels; time per km² within
   20 % of the Austrian OGC API path.
+- 2026-12-07: the Fields of The World harmonized field data (fiboa GeoParquet per register,
+  HCAT crops) covers 16 registers under open licences: SK, CZ, NL, DK, SE, Wallonia, Bavaria,
+  NRW, Brandenburg, Lower Saxony, Thünen (all Germany), LT, FI, IE, ES, Tuscany. Parcels shown
+  in six countries so far (SK, CZ, NL, DK, SE, DE). Time: the first run per register reads its
+  footer (8-13 s), later areas take well under a second; the per-km2 comparison with the
+  Austrian path is still to measure. Seasons not done.
 
 ## M31 - Ground colour from orthophotos, per polygon
 

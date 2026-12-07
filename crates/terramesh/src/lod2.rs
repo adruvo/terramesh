@@ -175,10 +175,10 @@ impl Surveyed {
 }
 
 /// Affine map from projected (RD) metres to local metres, fitted on a grid.
-struct Affine([f64; 6]);
+pub(crate) struct Affine([f64; 6]);
 
 impl Affine {
-    fn fit(bbox: &Bbox, crs: Crs, proj: &Projection) -> Affine {
+    pub(crate) fn fit(bbox: &Bbox, crs: Crs, proj: &Projection) -> Affine {
         // Least squares on a 4 x 4 grid: local = A * (rd - rd0) + b.
         let mut pts = Vec::new();
         for i in 0..4 {
@@ -218,7 +218,7 @@ impl Affine {
         Affine([a, b, su / n - a * mx - b * my, c, d, sv / n - c * mx - d * my])
     }
 
-    fn apply(&self, x: f64, y: f64) -> (f64, f64) {
+    pub(crate) fn apply(&self, x: f64, y: f64) -> (f64, f64) {
         let m = &self.0;
         (m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5])
     }
