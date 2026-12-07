@@ -7,7 +7,11 @@ follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- LoD2 buildings for North Rhine-Westphalia (opengeodata.nrw.de, dl-de/zero-2.0).
+- LoD2 buildings for North Rhine-Westphalia, Berlin, Brandenburg, Saxony,
+  Mecklenburg-Vorpommern, Baden-Württemberg, Rhineland-Palatinate and Lower Saxony (state open
+  data, licences in docs/data-and-licences.md).
+- CityGML BuildingParts are separate surveyed buildings, so blocks split into parts match OSM
+  buildings (Cologne old town 75 % -> 83 % with LoD2); parsed-LoD2 cache key v3.
 - `lod2` flag on buildings in the debug map.
 - Building heights measured from downloaded national lidar surface models (`--heights`,
   North Rhine-Westphalia first): Cologne old town MAE 4.83 m -> 1.75 m, within 2 m 30 % -> 79 %

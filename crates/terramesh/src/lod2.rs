@@ -24,28 +24,109 @@ const TTL: Duration = Duration::from_secs(180 * 24 * 3600);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Bag3d,
-    Bayern,
-    Nrw,
     Swiss,
+    /// A German state with tiles in the AdV CityGML profile.
+    Adv(&'static State),
 }
 
+/// A German state's LoD2 download: tiles of `size` km in ETRS89 / UTM (`epsg`),
+/// named by the south-west corner in km (`{e}`, `{n}` in `url`). `odd_e`: tile
+/// eastings are odd (Baden-Württemberg). A `.zip` URL holds the CityGML inside.
+#[derive(Debug, PartialEq, Eq)]
+pub struct State {
+    id: &'static str,
+    epsg: u32,
+    size: i64,
+    odd_e: bool,
+    url: &'static str,
+}
+
+/// Registry ids `*-lod2` (ADR 0024, plan-coverage.md M29).
+const STATES: [State; 9] = [
+    State {
+        id: "by-lod2",
+        epsg: 25832,
+        size: 2,
+        odd_e: false,
+        url: "https://download1.bayernwolke.de/a/lod2/citygml/{e}_{n}.gml",
+    },
+    State {
+        id: "nrw-lod2",
+        epsg: 25832,
+        size: 1,
+        odd_e: false,
+        url: "https://www.opengeodata.nrw.de/produkte/geobasis/3dg/lod2_gml/lod2_gml/LoD2_32_{e}_{n}_1_NW.gml",
+    },
+    State {
+        id: "be-lod2",
+        epsg: 25833,
+        size: 1,
+        odd_e: false,
+        url: "https://gdi.berlin.de/data/a_lod2/atom/LoD2_{e}_{n}.zip",
+    },
+    State {
+        id: "bb-lod2",
+        epsg: 25833,
+        size: 1,
+        odd_e: false,
+        url: "https://data.geobasis-bb.de/geobasis/daten/3d_gebaeude/lod2_gml/lod2_33{e}-{n}.zip",
+    },
+    State {
+        id: "sn-lod2",
+        epsg: 25833,
+        size: 2,
+        odd_e: false,
+        url: "https://geocloud.landesvermessung.sachsen.de/public.php/dav/files/AyJqXpJAZJXomCb/lod2_33{e}_{n}_2_sn_citygml.zip",
+    },
+    State {
+        id: "mv-lod2",
+        epsg: 25833,
+        size: 2,
+        odd_e: false,
+        url: "https://www.geodaten-mv.de/dienste/gebaeude_download?index=0&dataset=8397b554-5cb9-4274-8be8-c20490d9a6e8&file=lod2_33_{e}_{n}_2_gml.zip",
+    },
+    State {
+        id: "bw-lod2",
+        epsg: 25832,
+        size: 2,
+        odd_e: true,
+        url: "https://opengeodata.lgl-bw.de/data/lod2/LoD2_32_{e}_{n}_2_bw.zip",
+    },
+    State {
+        id: "rp-lod2",
+        epsg: 25832,
+        size: 2,
+        odd_e: false,
+        url: "https://geobasis-rlp.de/data/geb3dlo/current/gml/LoD2_32_{e}_{n}_2_RP.gml",
+    },
+    State {
+        id: "ni-lod2",
+        epsg: 25832,
+        size: 1,
+        odd_e: false,
+        url: "https://lod2.s3.eu-de.cloud-object-storage.appdomain.cloud/LoD2_32_{e}_{n}_1_ni.gml",
+    },
+];
+
 impl Source {
-    fn id(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
             Source::Bag3d => "nl-3dbag",
-            Source::Bayern => "by-lod2",
-            Source::Nrw => "nrw-lod2",
             Source::Swiss => "ch-swissbuildings3d",
+            Source::Adv(s) => s.id,
         }
     }
 
     /// Sources whose box holds the area, in registry order (boxes overlap at
     /// borders; the first that returns buildings wins).
     fn for_area(b: &Bbox) -> Vec<Source> {
-        let all = [Source::Bag3d, Source::Swiss, Source::Bayern, Source::Nrw];
+        let all: Vec<Source> = [Source::Bag3d, Source::Swiss]
+            .into_iter()
+            .chain(STATES.iter().map(Source::Adv))
+            .collect();
         tm_core::sources::for_area(tm_core::sources::Kind::Buildings, b)
             .iter()
-            .filter_map(|r| all.into_iter().find(|s| s.id() == r.id))
+            .filter_map(|r| all.iter().copied().find(|s| s.id() == r.id))
             .collect()
     }
 
@@ -351,7 +432,8 @@ fn parse_citygml<R: std::io::BufRead>(
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => match e.local_name().into_inner() {
-                "Building" => {
+                // A BuildingPart is measured as a building of its own.
+                "Building" | "BuildingPart" => {
                     in_building += 1;
                     if in_building == 1 {
                         polys.clear();
@@ -409,11 +491,15 @@ fn parse_citygml<R: std::io::BufRead>(
                     }
                 }
                 "GroundSurface" | "WallSurface" | "ClosureSurface" | "RoofSurface" => kind = Kind::None,
-                "Building" => {
+                "Building" | "BuildingPart" => {
                     in_building = in_building.saturating_sub(1);
-                    if in_building > 0 || skip {
+                    if skip {
                         continue;
                     }
+                    // The surfaces since the last part ended: a part's own, or the
+                    // building's outside its parts.
+                    let polys = std::mem::take(&mut polys);
+                    let ground_xy = std::mem::take(&mut ground_xy);
                     let base = polys
                         .iter()
                         .filter(|(k, _)| *k == Kind::Ground)
@@ -482,24 +568,26 @@ fn adv_tiles(
     cache: &Cache,
     window: &Bbox,
     proj: &Projection,
-    size: i64,
-    url: impl Fn(i64, i64) -> (String, String) + Sync,
+    state: &State,
 ) -> anyhow::Result<Vec<Surveyed>> {
-    let crs = Crs::from_epsg(25832).expect("UTM 32");
+    let size = state.size;
+    let crs = Crs::from_epsg(state.epsg).expect("ETRS89 / UTM");
     let corners = [
         crs.forward(window.min_lon, window.min_lat),
         crs.forward(window.min_lon, window.max_lat),
         crs.forward(window.max_lon, window.min_lat),
         crs.forward(window.max_lon, window.max_lat),
     ];
-    let km2 = |v: f64| (v / (1000.0 * size as f64)).floor() as i64 * size;
+    // South-west tile corner in km; eastings of odd-easting grids are shifted by 1.
+    let km2 = |v: f64, shift: i64| ((v / 1000.0).floor() as i64 - shift).div_euclid(size) * size + shift;
+    let se = i64::from(state.odd_e);
     let (e0, e1) = (
-        km2(corners.iter().map(|c| c.0).fold(f64::MAX, f64::min)),
-        km2(corners.iter().map(|c| c.0).fold(f64::MIN, f64::max)),
+        km2(corners.iter().map(|c| c.0).fold(f64::MAX, f64::min), se),
+        km2(corners.iter().map(|c| c.0).fold(f64::MIN, f64::max), se),
     );
     let (n0, n1) = (
-        km2(corners.iter().map(|c| c.1).fold(f64::MAX, f64::min)),
-        km2(corners.iter().map(|c| c.1).fold(f64::MIN, f64::max)),
+        km2(corners.iter().map(|c| c.1).fold(f64::MAX, f64::min), 0),
+        km2(corners.iter().map(|c| c.1).fold(f64::MIN, f64::max), 0),
     );
     let pre = projected_window(&corners, 100.0);
     let tiles: Vec<(i64, i64)> = (e0..=e1)
@@ -511,14 +599,36 @@ fn adv_tiles(
     let parts: Vec<anyhow::Result<Vec<Surveyed>>> = tiles
         .par_iter()
         .map(|(e, n)| {
-            let (url, rel) = url(*e, *n);
+            let url = state.url.replace("{e}", &e.to_string()).replace("{n}", &n.to_string());
+            let zipped = url.contains(".zip");
+            let rel = format!("lod2/{}/{e}_{n}.{}", state.id, if zipped { "zip" } else { "gml" });
             let p = match cache.fetch(&url, &rel, TTL) {
                 Ok(p) => p,
                 Err(tm_cache::CacheError::NotFound(_)) => return Ok(Vec::new()),
                 Err(err) => return Err(err.into()),
             };
-            let f = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(&p)?);
-            Ok(parse_citygml(f, &to_local, &keep, pre, None))
+            if !zipped {
+                let f = std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(&p)?);
+                return Ok(parse_citygml(f, &to_local, &keep, pre, None));
+            }
+            // Some servers answer a missing tile with a page instead of a 404.
+            let mut zip = match zip::ZipArchive::new(std::fs::File::open(&p)?) {
+                Ok(z) => z,
+                Err(err) => {
+                    tracing::warn!(source = state.id, tile = %rel, error = %err, "LoD2 tile is not a zip, skipped");
+                    return Ok(Vec::new());
+                }
+            };
+            let mut out = Vec::new();
+            for i in 0..zip.len() {
+                let entry = zip.by_index(i)?;
+                let name = entry.name().to_ascii_lowercase();
+                if name.ends_with(".gml") || name.ends_with(".xml") {
+                    let r = std::io::BufReader::with_capacity(1 << 20, entry);
+                    out.extend(parse_citygml(r, &to_local, &keep, pre, None));
+                }
+            }
+            Ok(out)
         })
         .collect();
     let mut out = Vec::new();
@@ -729,28 +839,19 @@ pub fn apply(map: &mut MapData, cache: &Cache, bbox: &Bbox, proj: &Projection) -
     for source in Source::for_area(bbox) {
         // Parsed buildings per source and area (the Swiss sheets are GBs of XML).
         let key = format!(
-            "{source:?}_{:.6}_{:.6}_{:.6}_{:.6}_v2",
-            bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat
+            "{}_{:.6}_{:.6}_{:.6}_{:.6}_v3",
+            source.id(),
+            bbox.min_lon,
+            bbox.min_lat,
+            bbox.max_lon,
+            bbox.max_lat
         );
         let got = match cache.get_derived::<Vec<Surveyed>>("lod2", &key) {
             Some(s) => Ok(s),
             None => {
                 let got = match source {
                     Source::Bag3d => bag3d(cache, bbox, proj),
-                    Source::Bayern => adv_tiles(cache, bbox, proj, 2, |e, n| {
-                        (
-                            format!("https://download1.bayernwolke.de/a/lod2/citygml/{e}_{n}.gml"),
-                            format!("lod2/bayern/{e}_{n}.gml"),
-                        )
-                    }),
-                    Source::Nrw => adv_tiles(cache, bbox, proj, 1, |e, n| {
-                        (
-                            format!(
-                                "https://www.opengeodata.nrw.de/produkte/geobasis/3dg/lod2_gml/lod2_gml/LoD2_32_{e}_{n}_1_NW.gml"
-                            ),
-                            format!("lod2/nrw/{e}_{n}.gml"),
-                        )
-                    }),
+                    Source::Adv(s) => adv_tiles(cache, bbox, proj, s),
                     Source::Swiss => swiss(cache, bbox, proj),
                 };
                 if let Ok(s) = &got

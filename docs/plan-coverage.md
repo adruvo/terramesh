@@ -78,7 +78,7 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
   a local file: ÚGKK offers the surface model only as country or lot ZIPs holding one
   compressed TIFF each (ADR 0030); the Netherlands are covered by 3DBAG.
 
-## M29 - LoD2 in more regions (NRW done 2026-12-07)
+## M29 - LoD2 in more regions (NRW, BE, BB, SN, MV, BW, RP, NI done 2026-12-07)
 
 - Germany: state LoD2 CityGML (NRW, Baden-Württemberg, Hessen, Saxony, Thuringia, Brandenburg,
   Berlin, Hamburg, Bremen; licence per state) with the Bavarian parser (same AdV profile).
@@ -87,12 +87,32 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
 - Tile index per source, streamed parsing as in ADR 0024, derived cache.
 - Done when: five more regions match more than 85 % of OSM buildings with a footprint shift
   under 0.5 m; roof type agreement measured against the LoD2 itself in a held-out tile.
-- NRW (2026-12-07): 1 km tiles `LoD2_32_<e>_<n>_1_NW.gml` from opengeodata.nrw.de
-  (dl-de/zero-2.0), same parser as Bavaria (`adv_tiles`). Shift 1-3 cm. OSM buildings in the
-  area with LoD2: Cologne old town 75.2 % (1116 of 1484), Dortmund centre 68.9 % (797 of 1156),
-  below the 85 % target: the rest are OSM buildings split or merged differently from the
-  LoD2 (surveyed area outside 70-140 % of the OSM outline); they keep lidar heights from
-  DOM1 (96-98 % of buildings measured). Debug map buildings now carry a `lod2` flag.
+- 2026-12-07: eight German states through one table of tile layouts (`STATES` in lod2.rs:
+  tile size, EPSG 25832/25833, URL pattern, zipped or plain CityGML): NRW, Berlin,
+  Brandenburg, Saxony, Mecklenburg-Vorpommern, Baden-Württemberg, Rhineland-Palatinate, Lower
+  Saxony (plus Bavaria). A `BuildingPart` is now a surveyed building of its own (Saxony and
+  Berlin split most blocks into parts; Cologne went from 75 % to 83 %).
+- Result, share of OSM buildings in the area with LoD2 (target 85 %, met in two of nine):
+
+| Area | State | OSM buildings | With LoD2 | Shift |
+|---|---|---|---|---|
+| Stuttgart (9.172,48.773,9.184,48.780) | Baden-Württemberg | 733 | 86.9 % | 6.7 cm |
+| Mainz (8.265,49.995,8.277,50.002) | Rhineland-Palatinate | 1170 | 86.4 % | 8.5 cm |
+| Potsdam (13.055,52.395,13.067,52.402) | Brandenburg | 702 | 83.3 % | 0.5 cm |
+| Cologne old town (6.950,50.935,6.965,50.945) | NRW | 1410 | 83.0 % | 3.5 cm |
+| Schwerin (11.410,53.625,11.422,53.632) | Mecklenburg-Vorpommern | 835 | 79.9 % | 7.2 cm |
+| Dortmund centre (7.455,51.510,7.470,51.520) | NRW | 1138 | 75.6 % | 2.4 cm |
+| Hanover (9.732,52.370,9.744,52.377) | Lower Saxony | 768 | 68.6 % | 10.8 cm |
+| Berlin Mitte (13.400,52.515,13.412,52.522) | Berlin | 162 | 54.9 % | 2.7 cm |
+| Dresden old town (13.735,51.048,13.747,51.055) | Saxony | 242 | 33.5 % | 0.7 cm |
+
+  The shift is under 11 cm everywhere. Low shares are inner-city blocks that OSM and the LoD2
+  split differently (the surveyed area must be 70-140 % of the OSM outline); those buildings
+  keep OSM or lidar heights. Next step for them: cut the LoD2 surfaces at the OSM outlines.
+- Not done: Hessen, Hamburg, Bremen, Saxony-Anhalt, Saarland (only large per-district or
+  per-state zips; Range reads into the zip would work for four of them), Schleswig-Holstein
+  (tile list in a GeoJSON index), Thuringia (download server in maintenance on 2026-12-07),
+  Vienna (no direct download), Czech Republic (no open national LoD2 yet, ČÚZK ZMVP project).
 
 ## M30 - Field parcels across Europe
 

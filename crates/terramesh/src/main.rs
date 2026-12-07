@@ -850,7 +850,7 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                         let t_l = std::time::Instant::now();
                         let mm = map.as_mut().expect("map built");
                         if let Some(a) = lod2::apply(mm, cache, &bbox, &projection) {
-                            tracing::info!(source = ?a.source, surveyed = a.buildings, matched = a.matched, shift_x = a.shift.0, shift_y = a.shift.1, ms = t_l.elapsed().as_millis() as u64, "LoD2 buildings");
+                            tracing::info!(source = a.source.id(), surveyed = a.buildings, matched = a.matched, shift_x = a.shift.0, shift_y = a.shift.1, ms = t_l.elapsed().as_millis() as u64, "LoD2 buildings");
                             if a.matched > 0 {
                                 credits.add(a.source.credit());
                             }

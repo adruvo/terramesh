@@ -14,9 +14,16 @@ sources; the regional ones replace estimates with surveyed data where they cover
 | tree heights | Meta and WRI canopy height (CHMv2) | World | CC BY 4.0 |
 | leaf type | Copernicus HRL Dominant Leaf Type 2024 (needs CDSE_S3_ACCESS_KEY, CDSE_S3_SECRET_KEY) | Europe (EEA38 + UK) | Copernicus Land, free and open |
 | tree register | Vienna tree register | Vienna | CC BY 4.0 |
+| LoD2 buildings | Baden-Württemberg 3D-Gebäudemodell LoD2 | Baden-Württemberg | dl-de/by-2.0 |
 | LoD2 buildings | Bavarian LoD2 buildings | Bavaria | CC BY 4.0 |
+| LoD2 buildings | Berlin 3D-Gebäudemodelle LoD2 | Berlin | dl-de/zero-2.0 |
+| LoD2 buildings | Brandenburg 3D-Gebäudemodelle LoD2 | Brandenburg | dl-de/by-2.0 |
+| LoD2 buildings | Lower Saxony 3D-Gebäudemodelle LoD2 | Lower Saxony | CC BY 4.0 |
+| LoD2 buildings | Mecklenburg-Vorpommern 3D-Gebäudemodelle LoD2 | Mecklenburg-Vorpommern | CC BY 4.0 |
 | LoD2 buildings | 3DBAG | Netherlands | CC BY 4.0 |
 | LoD2 buildings | NRW 3D-Gebäudemodell LoD2 | North Rhine-Westphalia | dl-de/zero-2.0 |
+| LoD2 buildings | Rhineland-Palatinate 3D-Gebäudemodell LoD2 | Rhineland-Palatinate | dl-de/by-2.0 |
+| LoD2 buildings | Saxony 3D-Stadtmodell LoD2 | Saxony | dl-de/by-2.0 |
 | LoD2 buildings | swissBUILDINGS3D 3.0 | Switzerland | swisstopo open geodata |
 | roof colours | Orthophoto Austria (basemap.at) | Austria | CC BY 4.0 |
 | roof colours | Orthophoto Czechia (ČÚZK) | Czech Republic | CC BY 4.0 |

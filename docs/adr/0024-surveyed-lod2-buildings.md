@@ -57,3 +57,11 @@ Measured footprint shift 1-3 cm; 75 % of OSM buildings in Cologne old town and 6
 Dortmund centre get LoD2 (plan-coverage.md M29). Swiss buildings now stand on swissALTI3D
 terrain instead of their GroundSurface, which lies about 3 m below it (ADR 0030).
 
+Addendum 2026-12-07 (M29, second part): the AdV reader is driven by a table of states (tile
+size, EPSG 25832 or 25833, odd eastings for Baden-Württemberg, URL pattern, zipped or plain);
+Berlin, Brandenburg, Saxony, Mecklenburg-Vorpommern, Baden-Württemberg, Rhineland-Palatinate
+and Lower Saxony were added, licences checked in the GovData catalogue. A tile a server answers
+with something other than a zip is skipped with a warning. Each CityGML `BuildingPart` is
+now a surveyed building of its own; before, a block of parts became one building that no
+single OSM outline matched. Match shares per city are in plan-coverage.md M29.
+

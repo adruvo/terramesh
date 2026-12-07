@@ -205,6 +205,90 @@ pub const SOURCES: &[Source] = &[
         needs: "",
     },
     Source {
+        id: "be-lod2",
+        kind: Kind::Buildings,
+        region: "Berlin",
+        area: [13.08, 52.33, 13.77, 52.68],
+        matching: Match::Contains,
+        name: "Berlin 3D-Gebäudemodelle LoD2",
+        licence: "dl-de/zero-2.0",
+        attribution: "Geoportal Berlin, 3D-Gebäudemodelle im Level of Detail 2 (LoD 2)",
+        host: "gdi.berlin.de",
+        needs: "",
+    },
+    Source {
+        id: "bb-lod2",
+        kind: Kind::Buildings,
+        region: "Brandenburg",
+        area: [11.26, 51.35, 14.77, 53.56],
+        matching: Match::Contains,
+        name: "Brandenburg 3D-Gebäudemodelle LoD2",
+        licence: "dl-de/by-2.0",
+        attribution: "© GeoBasis-DE/LGB, dl-de/by-2.0",
+        host: "data.geobasis-bb.de",
+        needs: "",
+    },
+    Source {
+        id: "sn-lod2",
+        kind: Kind::Buildings,
+        region: "Saxony",
+        area: [11.87, 50.17, 15.04, 51.69],
+        matching: Match::Contains,
+        name: "Saxony 3D-Stadtmodell LoD2",
+        licence: "dl-de/by-2.0",
+        attribution: "© GeoSN, dl-de/by-2.0",
+        host: "geocloud.landesvermessung.sachsen.de",
+        needs: "",
+    },
+    Source {
+        id: "mv-lod2",
+        kind: Kind::Buildings,
+        region: "Mecklenburg-Vorpommern",
+        area: [10.59, 53.11, 14.42, 54.69],
+        matching: Match::Contains,
+        name: "Mecklenburg-Vorpommern 3D-Gebäudemodelle LoD2",
+        licence: "CC BY 4.0",
+        attribution: "© GeoBasis-DE/M-V 2026, CC BY 4.0",
+        host: "www.geodaten-mv.de",
+        needs: "",
+    },
+    Source {
+        id: "bw-lod2",
+        kind: Kind::Buildings,
+        region: "Baden-Württemberg",
+        area: [7.51, 47.53, 10.50, 49.79],
+        matching: Match::Contains,
+        name: "Baden-Württemberg 3D-Gebäudemodell LoD2",
+        licence: "dl-de/by-2.0",
+        attribution: "LGL, www.lgl-bw.de, dl-de/by-2.0",
+        host: "opengeodata.lgl-bw.de",
+        needs: "",
+    },
+    Source {
+        id: "rp-lod2",
+        kind: Kind::Buildings,
+        region: "Rhineland-Palatinate",
+        area: [6.11, 48.96, 8.51, 50.94],
+        matching: Match::Contains,
+        name: "Rhineland-Palatinate 3D-Gebäudemodell LoD2",
+        licence: "dl-de/by-2.0",
+        attribution: "© GeoBasis-DE / LVermGeoRP 2026, dl-de/by-2.0",
+        host: "geobasis-rlp.de",
+        needs: "",
+    },
+    Source {
+        id: "ni-lod2",
+        kind: Kind::Buildings,
+        region: "Lower Saxony",
+        area: [6.65, 51.29, 11.60, 53.89],
+        matching: Match::Contains,
+        name: "Lower Saxony 3D-Gebäudemodelle LoD2",
+        licence: "CC BY 4.0",
+        attribution: "© LGLN 2026, CC BY 4.0",
+        host: "lod2.s3.eu-de.cloud-object-storage.appdomain.cloud",
+        needs: "",
+    },
+    Source {
         id: "sk-zbgis",
         kind: Kind::RoofColour,
         region: "Slovakia",
@@ -485,8 +569,17 @@ mod tests {
         let munich = bbox(11.57, 48.13, 11.58, 48.14);
         assert_eq!(ids(&munich, Kind::Buildings), ["by-lod2"]);
         let cologne = bbox(6.95, 50.93, 6.96, 50.94);
-        // The 3DBAG box reaches Cologne; it returns nothing there and NRW follows.
-        assert_eq!(ids(&cologne, Kind::Buildings), ["nl-3dbag", "nrw-lod2"]);
+        // The 3DBAG and Rhineland-Palatinate boxes reach Cologne; 3DBAG returns nothing
+        // there and NRW comes before Rhineland-Palatinate.
+        assert_eq!(
+            ids(&cologne, Kind::Buildings),
+            ["nl-3dbag", "nrw-lod2", "rp-lod2"]
+        );
+        let berlin = bbox(13.40, 52.51, 13.41, 52.52);
+        assert_eq!(ids(&berlin, Kind::Buildings), ["be-lod2", "bb-lod2"]);
+        let stuttgart = bbox(9.17, 48.77, 9.18, 48.78);
+        // Inside the Bavarian box too; Bavaria has no tiles there (404) and BW follows.
+        assert_eq!(ids(&stuttgart, Kind::Buildings), ["by-lod2", "bw-lod2"]);
         let vienna = bbox(16.350, 48.205, 16.365, 48.215);
         assert_eq!(ids(&vienna, Kind::Trees), ["wien-trees"]);
         assert_eq!(ids(&vienna, Kind::RoofColour), ["at-basemap"]);

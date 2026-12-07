@@ -197,14 +197,23 @@ Vienna against OSM `height` tags (no independent 3D reference reachable, ADR 003
 
 ## M29: LoD2 in more regions (2026-12-07)
 
-NRW LoD2, share of OSM buildings in the area that get surveyed LoD2 geometry
-(`lod2` flag in debug/map.geojson), footprint shift from the matched pairs:
+Share of OSM buildings in the area that get surveyed LoD2 geometry (`lod2` flag in
+debug/map.geojson), footprint shift from the matched pairs, after splitting BuildingParts:
 
-| Area | OSM buildings | With LoD2 | Shift |
-|---|---|---|---|
-| Cologne old town (6.950,50.935,6.965,50.945) | 1484 | 75.2 % | 3.5 cm |
-| Dortmund centre (7.455,51.510,7.470,51.520) | 1156 | 68.9 % | 2.4 cm |
+| Area | State | OSM buildings | With LoD2 | Shift |
+|---|---|---|---|---|
+| Stuttgart (9.172,48.773,9.184,48.780) | Baden-Württemberg | 733 | 86.9 % | 6.7 cm |
+| Mainz (8.265,49.995,8.277,50.002) | Rhineland-Palatinate | 1170 | 86.4 % | 8.5 cm |
+| Potsdam (13.055,52.395,13.067,52.402) | Brandenburg | 702 | 83.3 % | 0.5 cm |
+| Cologne old town (6.950,50.935,6.965,50.945) | NRW | 1410 | 83.0 % | 3.5 cm |
+| Schwerin (11.410,53.625,11.422,53.632) | Mecklenburg-Vorpommern | 835 | 79.9 % | 7.2 cm |
+| Dortmund centre (7.455,51.510,7.470,51.520) | NRW | 1138 | 75.6 % | 2.4 cm |
+| Hanover (9.732,52.370,9.744,52.377) | Lower Saxony | 768 | 68.6 % | 10.8 cm |
+| Berlin Mitte (13.400,52.515,13.412,52.522) | Berlin | 162 | 54.9 % | 2.7 cm |
+| Dresden old town (13.735,51.048,13.747,51.055) | Saxony | 242 | 33.5 % | 0.7 cm |
 
+![Stuttgart with Baden-Württemberg LoD2, Blender](screenshots/m29-stuttgart-blender.png)
+![Stuttgart with Baden-Württemberg LoD2, Godot](screenshots/m29-stuttgart-godot.png)
 ![Cologne with NRW LoD2, Godot](screenshots/m29-koeln-lod2-godot.png)
 ![Cologne with NRW LoD2, Blender](screenshots/m29-koeln-lod2-blender.png)
 
