@@ -82,7 +82,7 @@ impl Ground {
         srgb.map(linear)
     }
 
-    fn of_area(k: AreaKind) -> Option<Ground> {
+    pub fn of_area(k: AreaKind) -> Option<Ground> {
         use AreaKind::*;
         Some(match k {
             Water => Ground::Water,
@@ -144,6 +144,11 @@ pub struct GroundGrid {
     pub field_colour: Vec<Option<[u8; 3]>>,
     /// Per-field brightness and hue factors (entry 0 unused).
     pub field_shade: Vec<[f32; 3]>,
+    /// Index + 1 of the area (`MapData::areas`) with a measured colour that set
+    /// the cell's class, 0 = none.
+    pub area: Vec<u32>,
+    /// sRGB colour per area index + 1 (entry 0 unused).
+    pub area_colour: Vec<Option<[u8; 3]>>,
 }
 
 impl GroundGrid {
@@ -246,13 +251,23 @@ pub fn classify(
             }
         }
     };
-    for a in &map.areas {
+    let mut area = vec![0u32; hf.nx * hf.ny];
+    let mut area_colour = vec![None];
+    for (k, a) in map.areas.iter().enumerate() {
+        area_colour.push(a.colour);
         if a.layer < 0 {
             continue;
         }
         if let Some(g) = Ground::of_area(a.kind) {
             let f = put(g);
-            fill_polygon(hf, &a.polygon, |ix, iy| f(&mut data, &mut prio, ix, iy));
+            let measured = a.colour.is_some();
+            fill_polygon(hf, &a.polygon, |ix, iy| {
+                f(&mut data, &mut prio, ix, iy);
+                let i = iy * nx + ix;
+                if measured && data[i] == g {
+                    area[i] = k as u32 + 1;
+                }
+            });
         }
     }
     // Surveyed fields (ADR 0026) replace landuse and land cover, not forest,
@@ -266,6 +281,24 @@ pub fn classify(
         } else {
             Ground::Farmland
         };
+        if let Some(c) = f.colour {
+            // Measured from the orthophoto (ADR 0032): the field's own colour.
+            field_shade.push([1.0; 3]);
+            field_colour.push(Some(c));
+            fill_polygon(hf, &f.polygon, |ix, iy| {
+                let i = iy * nx + ix;
+                if prio[i] <= 2 {
+                    prio[i] = 2;
+                    if f.crop != tm_mapdata::fields::Crop::Unknown {
+                        data[i] = g;
+                    }
+                    if matches!(data[i], Ground::Farmland | Ground::Meadow) {
+                        field[i] = k as u32 + 1;
+                    }
+                }
+            });
+            continue;
+        }
         let c = f.crop.colour();
         // Per-field brightness and hue spread (+-7 %), so neighbouring fields of
         // one crop still show their border.
@@ -336,12 +369,24 @@ pub fn classify(
         let f = put(g);
         fill_band(hf, &l.points, half, |ix, iy| f(&mut data, &mut prio, ix, iy));
     }
+    // An area colour holds only where the area's class survived later layers
+    // (fields, buildings, roads).
+    for (i, a) in area.iter_mut().enumerate() {
+        if *a > 0 {
+            let k = *a as usize - 1;
+            if field[i] > 0 || Ground::of_area(map.areas[k].kind) != Some(data[i]) {
+                *a = 0;
+            }
+        }
+    }
     GroundGrid {
         spec,
         data,
         field,
         field_colour,
         field_shade,
+        area,
+        area_colour,
     }
 }
 
@@ -388,9 +433,19 @@ pub fn chunk_texture(
 ) -> Vec<u8> {
     let table = Ground::ALL.map(Ground::color);
     let fcol: Vec<Option<[f32; 3]>> = g.field_colour.iter().map(|c| c.map(|c| c.map(linear))).collect();
-    // Colour of a cell: its surveyed field's crop colour, else its class colour.
+    let acol: Vec<Option<[f32; 3]>> = g.area_colour.iter().map(|c| c.map(|c| c.map(linear))).collect();
+    // Colour of a cell: its field's colour (measured or crop), else its area's
+    // measured colour, else its class colour.
     let cell = |ix: usize, iy: usize, o: Ground| -> [f32; 3] {
-        let f = g.field[iy * g.spec.nx + ix] as usize;
+        let i = iy * g.spec.nx + ix;
+        let a = g.area.get(i).copied().unwrap_or(0) as usize;
+        if a > 0
+            && Some(o) == g.data.get(i).copied()
+            && let Some(c) = acol[a]
+        {
+            return c;
+        }
+        let f = g.field[i] as usize;
         if f > 0 && matches!(o, Ground::Farmland | Ground::Meadow) {
             match fcol[f] {
                 Some(c) => c,
@@ -648,6 +703,8 @@ mod tests {
             field: vec![0; n],
             field_colour: vec![None],
             field_shade: vec![[1.0; 3]],
+            area: Vec::new(),
+            area_colour: vec![None],
         };
         let mut hf = tm_core::Heightfield::new(Local::new(0.0, 0.0), 2.0, 101, 101, 10.0);
         remove_canopy(&mut hf, &g, 16.0, 45.0);

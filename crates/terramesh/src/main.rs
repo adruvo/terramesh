@@ -890,6 +890,11 @@ fn generate(args: GenerateArgs, cache: &Cache) -> Result<()> {
                             }
                             None => tracing::info!("no open orthophoto for this area, roof colours from tags and style"),
                         }
+                        let t_g = std::time::Instant::now();
+                        let mm = map.as_mut().expect("map built");
+                        if let Some(g) = colours::ground_colours(mm, cache, &bbox, &projection) {
+                            tracing::info!(source = g.source.id, tiles = g.tiles, fields = g.fields, areas = g.areas, delta_e_before = g.delta_e_before, ms = t_g.elapsed().as_millis() as u64, "ground colours from orthophoto");
+                        }
                     }
                     let m = map.as_ref().expect("map built");
                     let px = (grid.size / GROUND_TEXEL_M).round() as usize;

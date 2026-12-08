@@ -122,6 +122,7 @@ fn load(cache: &Cache, coll: &str, bbox: &Bbox, proj: &Projection) -> anyhow::Re
                     id: f.id,
                     polygon: Polygon::new(ext, it.collect()),
                     crop,
+                    colour: None,
                 });
             }
         }

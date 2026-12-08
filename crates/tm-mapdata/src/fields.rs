@@ -169,6 +169,10 @@ pub struct Field {
     pub id: i64,
     pub polygon: Polygon<f64>,
     pub crop: Crop,
+    /// Median sRGB colour measured from an orthophoto (ADR 0032); set after
+    /// loading, never cached.
+    #[serde(skip)]
+    pub colour: Option<[u8; 3]>,
 }
 
 #[cfg(test)]

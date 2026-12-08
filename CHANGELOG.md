@@ -19,6 +19,8 @@ follow [Semantic Versioning](https://semver.org/).
 - Field parcels with crops from 16 European farm registers (Slovakia, Czech Republic,
   Netherlands, Denmark, Sweden, Wallonia, German states, Lithuania, Finland, Ireland, Spain,
   Tuscany) through the Fields of The World harmonized field data (ADR 0031).
+- With `--colours ortho`, fields, lawns, parks, pitches, meadows, parking and plazas take
+  their median colour from the open orthophoto (ADR 0032).
 - Building heights measured from downloaded national lidar surface models (`--heights`,
   North Rhine-Westphalia first): Cologne old town MAE 4.83 m -> 1.75 m, within 2 m 30 % -> 79 %
   against the state's LoD2 (ADR 0030, `tools/fidelity/heights_citygml.py`). Czech Republic from

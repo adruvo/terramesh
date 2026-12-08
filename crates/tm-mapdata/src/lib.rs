@@ -122,6 +122,7 @@ pub fn build(osm: &OsmData, bbox: Bbox, buffer_m: f64, style: &Style) -> MapData
         polygon,
         layer: 0,
         leaf_type: None,
+        colour: None,
     }));
     let lines = areas::build_lines(osm, &projection, style)
         .into_iter()

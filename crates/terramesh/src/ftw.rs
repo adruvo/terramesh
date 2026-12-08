@@ -136,6 +136,7 @@ fn load(cache: &Cache, bbox: &Bbox, proj: &Projection) -> anyhow::Result<(Vec<Fi
                     id,
                     polygon: Polygon::new(ext, it.collect()),
                     crop: Crop::Unknown,
+                    colour: None,
                 });
             }
         }

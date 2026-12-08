@@ -224,3 +224,16 @@ Kolín (CZ) 31, Flevoland (NL) 109, central Jutland (DK) 29, Skåne (SE) 65, Upp
 
 ![Trnava fields from the Slovak LPIS, Godot](screenshots/m30-trnava-godot.png)
 
+## M31: ground colour from orthophotos (2026-12-08, ADR 0032)
+
+| Area | Fields | Areas | Median delta E of the old colours |
+|---|---|---|---|
+| Trnava (SK) | 17 | 5 | 30.8 |
+| Kolín (CZ) | 20 | 38 | 29.1 |
+| Flevoland (NL) | 64 | 41 | 34.9 |
+
+The spring photos show bare soil and young winter crops, which the levels now show too.
+
+![Trnava, measured ground colours, Godot](screenshots/m31-trnava-godot.png)
+![Flevoland, measured ground colours, Godot](screenshots/m31-flevoland-godot.png)
+

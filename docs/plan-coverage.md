@@ -138,7 +138,7 @@ measure each building (the M20 `--surface-model` code, now with downloaded tiles
   footer (8-13 s), later areas take well under a second; the per-km2 comparison with the
   Austrian path is still to measure. Seasons not done.
 
-## M31 - Ground colour from orthophotos, per polygon
+## M31 - Ground colour from orthophotos, per polygon (fields and areas done 2026-12-08, ADR 0032)
 
 The M25 leftover, under the no-imagery rule: one median colour per field, meadow, park,
 plaza, parking and sports pitch, from the 3.0 orthophoto sources at zoom 16 or 17 (about
@@ -146,6 +146,9 @@ plaza, parking and sports pitch, from the 3.0 orthophoto sources at zoom 16 or 1
 road surface colour per road segment.
 - Done when: delta E of ground polygons against the orthophoto below 10 for 80 % of them in
   three reference areas (same method as roof colours, ADR 0022).
+- 2026-12-08: fields and open-ground areas carry the median colour of the orthophoto inside
+  them (Trnava, Kolín, Flevoland: 17-64 fields and 5-41 areas each; the old crop and class
+  colours were a median delta E of 29-35 off). Gain correction and road colours still open.
 
 ## M32 - Water
 

@@ -131,6 +131,7 @@ fn austria(cache: &Cache, bbox: &Bbox, proj: &Projection) -> anyhow::Result<(Vec
                         id,
                         polygon: Polygon::new(ext, it.collect()),
                         crop,
+                        colour: None,
                     });
                 }
             }
